@@ -51,6 +51,8 @@ public class MainActivity extends Activity implements HomeGrid.Listener {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        // A reinstall starts empty; bring back the settings saved on shared storage first.
+        Backup.restoreIfFresh(this);
         Lang.apply(this);
         // Before the grid is drawn, so a new install starts with the TV's own kind of clock.
         if (!Prefs.onboarded(this)) OnboardingPanel.firstRunDefaults(this);
@@ -183,6 +185,7 @@ public class MainActivity extends Activity implements HomeGrid.Listener {
     @Override
     protected void onPause() {
         super.onPause();
+        Backup.save(this);
         // Something else is coming to the front; cancel the overlay hide we scheduled.
         HomeRedirectService.cancelPendingHide();
         HomeWatchService.cancelPendingHide();

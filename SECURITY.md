@@ -15,6 +15,7 @@ are.
 | `SYSTEM_ALERT_WINDOW` | Fallback only | The overlay normally uses `TYPE_ACCESSIBILITY_OVERLAY`, which needs no permission. Declared for devices that refuse that window type. |
 | `PACKAGE_USAGE_STATS` | Optional, unused in practice | Ordering is tracked internally; this is only read if the appop happens to be granted, to pick up launches predating install. |
 | `RECEIVE_BOOT_COMPLETED` | Open the launcher at boot | |
+| `READ_/WRITE_EXTERNAL_STORAGE` | Optional (this fork). Settings backup | Declared but not held unless you grant it with `pm grant`. Writes `/sdcard/Homestead/settings-backup.json` with the preferences only (never the ADB key), and reads it back on a fresh install. |
 | `REQUEST_INSTALL_PACKAGES` | Update fallback only | Lets the app hand a downloaded update to the system installer when the tunnel is not set up. The system installer still shows its own confirmation. |
 
 ## What goes over the network

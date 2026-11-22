@@ -19,6 +19,9 @@
   <!-- Development permission, granted via `pm grant`; lets Home work while Amazon's home
        screen is already showing (HomeKeyWatcher). Without it that press does nothing. -->
   <uses-permission android:name="android.permission.READ_LOGS"/>
+  <!-- Optional: keeps a copy of the settings on shared storage so they survive a reinstall. -->
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
   <!-- Self-update fallback: hands the APK to the system installer when `pm install`
        through the local tunnel is not available. -->
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
