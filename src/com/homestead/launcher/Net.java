@@ -42,6 +42,11 @@ final class Net {
         return request(url, null, maxBytes);
     }
 
+    /** The raw bytes of a response, for an image kept as it came. */
+    static byte[] download(String url, int maxBytes) throws IOException {
+        return bytes(url, null, maxBytes);
+    }
+
     static String post(String url, String json, int maxBytes) throws IOException {
         return request(url, json, maxBytes);
     }

@@ -48,6 +48,12 @@ public class Panel {
 
     public static final int FULL = 0, SHEET = 1;
 
+    /**
+     * Tag of a full-screen page that wants the home screen's own background (its colour,
+     * gradient or photo, under a soft scrim), which the grid puts in place as it shows the page.
+     */
+    public static final String HOME_BG_TAG = "homestead:home-background";
+
     private static final int NAVY = 0xFF0B1F38, SHEET_BG = 0xFF0E2542;
     private static final int TEXT = 0xFFEAF0F7, SUB = 0xFFA9BACC, MUTE = 0xFF7C8FA4;
     private static final int HEAD = 0xFF7FA8D8, ROW_BG = 0x10FFFFFF, PANE_BG = 0x12FFFFFF;
@@ -174,8 +180,10 @@ public class Panel {
             root.addView(sheet, slp);
             animated = sheet;
         } else {
-            // Opaque, so the grid or a panel underneath does not show through.
+            // Opaque, so the grid or a panel underneath does not show through. The grid swaps
+            // this for the home screen's background when it shows the page.
             root.setBackgroundColor(NAVY);
+            root.setTag(HOME_BG_TAG);
 
             LinearLayout split = new LinearLayout(c);
             split.setOrientation(LinearLayout.HORIZONTAL);
@@ -313,6 +321,82 @@ public class Panel {
         column.addView(e, lp(dp(2), dp(10)));
         lastRow = null;
         return e;
+    }
+
+    /** A button of an icon bar: a glyph and a short caption, side by side with the others. */
+    public final class IconButton {
+        private final LinearLayout cell;
+        private final ImageView icon;
+        private final TextView caption;
+        private final int onColor;
+        private boolean on, hasFocus;
+
+        IconButton(LinearLayout cell, ImageView icon, TextView caption, int onColor) {
+            this.cell = cell; this.icon = icon; this.caption = caption; this.onColor = onColor;
+        }
+
+        /** Marks the button as the chosen one, in its own colour. */
+        public void setOn(boolean v) { on = v; paint(); }
+
+        void paint() {
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(12));
+            bg.setColor(hasFocus ? FOCUS_BG : ROW_BG);
+            if (on) bg.setStroke(Math.max(2, dp(2)), onColor);
+            cell.setBackground(bg);
+            int glyph = on ? onColor : hasFocus ? FOCUS_TEXT : SUB;
+            icon.setColorFilter(glyph, android.graphics.PorterDuff.Mode.SRC_IN);
+            caption.setTextColor(on ? (hasFocus ? FOCUS_TEXT : onColor) : hasFocus ? FOCUS_TEXT : SUB);
+        }
+    }
+
+    /** A row of icon buttons that share the width, one beside the other. */
+    public LinearLayout addIconBar() {
+        LinearLayout bar = new LinearLayout(ctx);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        column.addView(bar, lp(0, dp(6)));
+        lastRow = null;
+        return bar;
+    }
+
+    /** Adds a button to a bar from addIconBar(). */
+    public IconButton addIcon(LinearLayout bar, int drawableRes, String label, int onColor,
+                              final Runnable onSelect) {
+        LinearLayout cell = new LinearLayout(ctx);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setGravity(Gravity.CENTER);
+        cell.setFocusable(true);
+        cell.setFocusableInTouchMode(true);
+        cell.setPadding(dp(6), dp(12), dp(6), dp(10));
+        ImageView iv = new ImageView(ctx);
+        iv.setImageResource(drawableRes);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        cell.addView(iv, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        TextView cap = text(label, 12, SUB);
+        cap.setGravity(Gravity.CENTER);
+        cap.setSingleLine(true);
+        cap.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cp.topMargin = dp(6);
+        cell.addView(cap, cp);
+        final IconButton b = new IconButton(cell, iv, cap, onColor);
+        cell.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            public void onFocusChange(View v, boolean has) {
+                b.hasFocus = has;
+                b.paint();
+                v.setTranslationZ(has ? dp(6) : 0f);
+            }
+        });
+        cell.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { onSelect.run(); }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.leftMargin = dp(3);
+        lp.rightMargin = dp(3);
+        bar.addView(cell, lp);
+        b.paint();
+        return b;
     }
 
     /** Focus the first row that is not a text field, such as the first search result. */

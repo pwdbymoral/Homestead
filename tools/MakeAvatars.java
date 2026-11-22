@@ -21,6 +21,9 @@ import javax.imageio.ImageIO;
  * Lena, a white poodle with a pink bow, each on a round pastel plate. A third, a pair of
  * small silhouettes, stands for "Juntos" (both).
  *
+ * Also the four white glyphs of the rating bar (a heart, a thumb up, a thumb down and a
+ * cross), which the page tints to suit the state of each button.
+ *
  * Run:  java tools/MakeAvatars.java res/drawable-nodpi
  */
 public final class MakeAvatars {
@@ -35,7 +38,11 @@ public final class MakeAvatars {
         ImageIO.write(vini(), "png", new File(out, "ic_av_vini.png"));
         ImageIO.write(lena(), "png", new File(out, "ic_av_lena.png"));
         ImageIO.write(both(), "png", new File(out, "ic_av_both.png"));
-        System.out.println("wrote ic_av_vini.png, ic_av_lena.png and ic_av_both.png to " + out);
+        ImageIO.write(glyph(0), "png", new File(out, "ic_rate_love.png"));
+        ImageIO.write(glyph(1), "png", new File(out, "ic_rate_like.png"));
+        ImageIO.write(glyph(2), "png", new File(out, "ic_rate_no.png"));
+        ImageIO.write(glyph(3), "png", new File(out, "ic_rate_clear.png"));
+        System.out.println("wrote the three avatars and the four rating glyphs to " + out);
     }
 
     private static Graphics2D g(BufferedImage img) {
@@ -207,6 +214,48 @@ public final class MakeAvatars {
         g.setColor(Color.WHITE);
         g.fill(new Ellipse2D.Float(288, 150, 128, 128));
         g.fill(new Ellipse2D.Float(228, 292, 272, 280));
+        g.dispose();
+        return img;
+    }
+
+    // ------------------------------------------------------------------ rating glyphs
+
+    /** 0 heart, 1 thumb up, 2 thumb down, 3 cross: white on transparent. */
+    private static BufferedImage glyph(int kind) {
+        BufferedImage img = new BufferedImage(S, S, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = g(img);
+        g.setColor(Color.WHITE);
+        if (kind == 0) {
+            Path2D h = new Path2D.Float();
+            h.moveTo(256, 438);
+            h.curveTo(256, 438, 58, 305, 58, 187);
+            h.curveTo(58, 112, 118, 72, 175, 72);
+            h.curveTo(215, 72, 245, 94, 256, 128);
+            h.curveTo(267, 94, 297, 72, 337, 72);
+            h.curveTo(394, 72, 454, 112, 454, 187);
+            h.curveTo(454, 305, 256, 438, 256, 438);
+            h.closePath();
+            g.fill(h);
+        } else if (kind == 1 || kind == 2) {
+            if (kind == 2) { g.translate(0, S); g.scale(1, -1); }
+            g.fill(new RoundRectangle2D.Float(58, 232, 92, 212, 22, 22));
+            Path2D t = new Path2D.Float();
+            t.moveTo(176, 252);
+            t.lineTo(236, 132);
+            t.curveTo(256, 94, 322, 108, 312, 166);
+            t.lineTo(294, 226);
+            t.lineTo(410, 226);
+            t.curveTo(446, 226, 472, 256, 464, 292);
+            t.lineTo(440, 402);
+            t.curveTo(432, 432, 406, 446, 376, 446);
+            t.lineTo(176, 446);
+            t.closePath();
+            g.fill(t);
+        } else {
+            g.setStroke(new BasicStroke(54, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.draw(new Line2D.Float(130, 130, 382, 382));
+            g.draw(new Line2D.Float(382, 130, 130, 382));
+        }
         g.dispose();
         return img;
     }

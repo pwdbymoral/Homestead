@@ -127,6 +127,9 @@ public final class SettingsPanel {
         });
         p.addNote(SetupPanel.turnOffHelp(c));
 
+        p.addRow(c.getString(R.string.dc_title), "", new Runnable() {
+            public void run() { host.showPanel(DiscoverPanel.build(c, host)); }
+        }).opens().setHelp(c.getString(R.string.dc_sub));
         p.addRow(c.getString(R.string.set_health), c.getString(R.string.set_health_value), new Runnable() {
             public void run() { host.showPanel(HealthPanel.build(c, host)); }
         }).opens().setHelp(c.getString(R.string.set_health_help));

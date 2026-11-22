@@ -49,9 +49,12 @@ final class Where {
             {"globoplay", "Globoplay", "com.globo.globotv"},
             {"max", "HBO Max", "com.hbo.hbonow"},
             {"disney", "Disney+", "com.disney.disneyplus"},
+            {"crunchyroll", "Crunchyroll", "com.crunchyroll.crunchyroid"},
+            {"pluto", "Pluto TV", "tv.pluto.android"},
     };
 
     static final String STREMIO_PKG = "com.stremio.one";
+    static final String YOUTUBE_PKG = "com.amazon.firetv.youtube";
 
     private Where() { }
 
@@ -110,7 +113,13 @@ final class Where {
     static Info info(String imdbId, String title) throws IOException {
         Info hit = cachedInfo(imdbId);
         if (hit != null) return hit;
-        return lookup(imdbId, title).info;
+        Info got = lookup(imdbId, title).info;
+        // A title JustWatch has no text for is remembered too, so it is not asked for again.
+        if (got == null) {
+            got = new Info("", "");
+            synchronized (Where.class) { INFO.put(imdbId, got); }
+        }
+        return got;
     }
 
     private static Info infoOf(JSONObject root, String imdbId) {
@@ -219,6 +228,10 @@ final class Where {
             if ((host.equals("www.max.com") || host.equals("play.max.com") || host.equals("www.hbomax.com")
                     || host.equals("play.hbomax.com")) && (tech.equals("max") || tech.equals("hbomax"))) return "max";
             if ((host.equals("www.disneyplus.com") || host.equals("www.disneyplus.com.br")) && tech.equals("disneyplus")) return "disney";
+            // JustWatch's Crunchyroll links are often an affiliate redirect to the real address.
+            if ((host.equals("www.crunchyroll.com") || host.equals("crunchyroll.com") || host.equals("crunchyroll.pxf.io"))
+                    && tech.equals("crunchyroll")) return "crunchyroll";
+            if ((host.equals("pluto.tv") || host.equals("www.pluto.tv")) && tech.equals("plutotv")) return "pluto";
         } catch (Exception ignored) { }
         return "";
     }
@@ -239,10 +252,38 @@ final class Where {
                 Matcher m = Pattern.compile("/(?:detail|dp|gp/video/detail)/([A-Za-z0-9.\\-]+)").matcher(path);
                 return m.find() ? "https://app.primevideo.com/detail?gti=" + m.group(1) : "";
             }
+            if (svc.equals("crunchyroll")) return crunchyrollLink(uri);
             return new URI("https", uri.getHost(), path, null, null).toString();
         } catch (Exception ignored) {
             return "";
         }
+    }
+
+    /**
+     * The Crunchyroll app takes only its own scheme, not the web address JustWatch lists. The
+     * address is found under the affiliate redirect's "u" argument when there is one, its
+     * language prefix dropped, and a /watch/ID or /series/ID turned into crunchyroll://watch/ID
+     * or crunchyroll://series/ID (the series link opens the show's page; both were seen to
+     * be taken by the app on a Fire TV Stick).
+     */
+    private static String crunchyrollLink(URI uri) throws Exception {
+        URI real = uri;
+        if ("crunchyroll.pxf.io".equals(uri.getHost())) {
+            String q = uri.getRawQuery();
+            if (q == null) return "";
+            String target = null;
+            for (String part : q.split("&")) {
+                if (part.startsWith("u=")) target = java.net.URLDecoder.decode(part.substring(2), "UTF-8");
+            }
+            if (target == null) return "";
+            real = new URI(target);
+        }
+        String host = real.getHost();
+        if (!"https".equals(real.getScheme()) || host == null
+                || !(host.equals("www.crunchyroll.com") || host.equals("crunchyroll.com"))) return "";
+        String path = real.getPath() == null ? "" : real.getPath();
+        Matcher m = Pattern.compile("^/(?:[a-z]{2}(?:-[a-z]{2})?/)?(watch|series)/([A-Za-z0-9]+)").matcher(path);
+        return m.find() ? "crunchyroll://" + m.group(1) + "/" + m.group(2) : "";
     }
 
     // ------------------------------------------------------------------ opening
@@ -252,6 +293,20 @@ final class Where {
         if (!t.id.matches("tt\\d{5,12}")) return "";
         return "stremio:///detail/" + (t.series() ? "series/" + t.id : "movie/" + t.id + "/" + t.id)
                 + "?autoPlay=false";
+    }
+
+    /**
+     * The trailer in the YouTube app: the video Cinemeta lists, or, when it lists none, the
+     * YouTube search for the title's trailer.
+     */
+    static String trailerLink(Cinemeta.Title t, String shownName) {
+        if (!t.trailer.isEmpty()) return "https://www.youtube.com/watch?v=" + t.trailer;
+        try {
+            String q = java.net.URLEncoder.encode(shownName + " trailer", "UTF-8");
+            return "https://www.youtube.com/results?search_query=" + q;
+        } catch (java.io.UnsupportedEncodingException e) {
+            return "";
+        }
     }
 
     /**

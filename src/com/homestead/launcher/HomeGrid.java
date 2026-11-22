@@ -19,6 +19,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.widget.Toast;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -620,7 +621,8 @@ public class HomeGrid implements SettingsPanel.Host {
      */
     private static boolean hideable(AppModel.Item it) {
         return it.type != AppModel.TYPE_SETTINGS && it.type != AppModel.TYPE_HEALTH
-                && it.type != AppModel.TYPE_DISCOVER
+                && it.type != AppModel.TYPE_DISCOVER && it.type != AppModel.TYPE_TITLE
+                && it.type != AppModel.TYPE_MORE
                 && it.type != AppModel.TYPE_RESTORE && it.type != AppModel.TYPE_SHORTCUT;
     }
 
@@ -817,8 +819,31 @@ public class HomeGrid implements SettingsPanel.Host {
         topBar.setDescendantFocusability(on ? ViewGroup.FOCUS_BEFORE_DESCENDANTS : block);
     }
 
+    /**
+     * A copy of what the home screen is painted with, under a soft dark scrim so the pages'
+     * light text reads on any look, a pale gradient included.
+     */
+    private Drawable homeBackdrop() {
+        Drawable d = root.getBackground();
+        if (d == null) return null;
+        Drawable.ConstantState cs = d.getConstantState();
+        Drawable copy = cs != null ? cs.newDrawable(ctx.getResources()).mutate() : d;
+        // A dark look needs next to no scrim, and the page then matches the home screen; a pale
+        // one (the sky gradient) gets enough to carry the pages' light text.
+        int tc = look == null ? 0xFFFFFFFF : look.text;
+        int lum = (android.graphics.Color.red(tc) * 3 + android.graphics.Color.green(tc) * 6
+                + android.graphics.Color.blue(tc)) / 10;
+        int scrim = lum > 140 ? 0x1F000000 : 0x99000000;
+        return new android.graphics.drawable.LayerDrawable(new Drawable[] {
+                copy, new android.graphics.drawable.ColorDrawable(scrim) });
+    }
+
     public void showPanel(final View v) {
         stopMoving();
+        if (Panel.HOME_BG_TAG.equals(v.getTag())) {
+            Drawable bg = homeBackdrop();
+            if (bg != null) v.setBackground(bg);
+        }
         // Stop the grid, and any panel underneath, from stealing D-pad focus.
         gridFocusable(false);
         View under = panels.isEmpty() ? null : panels.get(panels.size() - 1);
@@ -844,6 +869,8 @@ public class HomeGrid implements SettingsPanel.Host {
         if (panels.isEmpty()) {
             gridFocusable(true);
             takeFocus();
+            // A title rated on its page leaves the picks.
+            if (Taste.consumeChanged() && dock) rebuild();
             // The restore tile was under the page; its time on screen starts now.
             if (restoreSlot != null) {
                 if (AppModel.restorePopupLive()) armRestore();
@@ -1140,6 +1167,9 @@ public class HomeGrid implements SettingsPanel.Host {
                 restore = it;
             } else if (it.type == AppModel.TYPE_SHORTCUT) {
                 shortcuts.add(it);
+            } else if (dock && it.type == AppModel.TYPE_DISCOVER) {
+                // The dock design has Discover built in: a row of picks and the bar's pills.
+                continue;
             } else if (barShown && it.type == AppModel.TYPE_SETTINGS) {
                 // The top bar has its own Settings pill; the tile would only repeat it.
                 continue;
@@ -1235,6 +1265,7 @@ public class HomeGrid implements SettingsPanel.Host {
         if (restore != null) addRestoreTile(restore);
         int n = Math.min(dockCount(liveTv != null), tv.size());
         if (liveTv != null || n > 0) addDock(liveTv, tv.subList(0, n), restore == null);
+        addRecs();
         List<AppModel.Item> grid = new ArrayList<AppModel.Item>();
         List<String> order = Prefs.rowOrder(ctx);
         for (int i = 0; i < order.size(); i++) {
@@ -1244,7 +1275,42 @@ public class HomeGrid implements SettingsPanel.Host {
             else if (row.equals(Prefs.ROW_NONTV)) grid.addAll(nonTv);
             else grid.addAll(tv.subList(n, tv.size()));
         }
-        if (!grid.isEmpty()) addTileGrid(grid);
+        if (!grid.isEmpty()) {
+            rowHeaders.put("more", addHeader(ctx.getString(R.string.home_sec_more), false));
+            addTileGrid(grid);
+        }
+    }
+
+    /**
+     * The picks for the selected profile: one row of backdrops under the dock, read from the
+     * cache (drawing never waits for the network). A stale or missing cache is rebuilt in the
+     * background and the grid is drawn again when it lands.
+     */
+    private void addRecs() {
+        final String prof = Taste.selected(ctx);
+        Recs.ensure(ctx, prof, new Runnable() {
+            public void run() {
+                // Redrawn only while nothing else is open, so a page being read is left alone.
+                if (panels.isEmpty() && Taste.selected(ctx).equals(prof)) rebuild();
+            }
+        });
+        List<AppModel.Item> items = Recs.items(ctx, prof, AppModel.cellW(ctx), AppModel.cellH(ctx),
+                Math.max(1, AppModel.columns(ctx) - 1));
+        boolean none = items.isEmpty();
+        items.add(Recs.moreTile(ctx, AppModel.cellW(ctx), AppModel.cellH(ctx)));
+        rowHeaders.put("recs", addHeader(ctx.getString(R.string.dc_recs, DiscoverPanel.name(ctx, prof)), false));
+        if (none) {
+            TextView msg = new TextView(ctx);
+            msg.setText(ctx.getString(R.string.dc_recs_loading));
+            msg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            msg.setAlpha(0.7f);
+            paintText(msg);
+            column.addView(msg, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        addTileGrid(items);
+        // Air before the grid of apps under it, which has no heading of its own to give it.
+        column.addView(new View(ctx), new LinearLayout.LayoutParams(1, dp(GAP_DP * 3)));
     }
 
     /**
@@ -1271,7 +1337,7 @@ public class HomeGrid implements SettingsPanel.Host {
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         paintText(title);
-        title.setText(liveTv != null ? liveTv.label : apps.get(0).label);
+        title.setText(ctx.getString(R.string.home_sec_dock));
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tlp.bottomMargin = dp(10);
@@ -1298,7 +1364,7 @@ public class HomeGrid implements SettingsPanel.Host {
             if (spacer > 0) column.addView(new View(ctx), new LinearLayout.LayoutParams(1, spacer));
         }
         column.addView(title, tlp);
-        dockTitle = title;
+        // A fixed heading: the apps name themselves on their art, so nothing here follows the focus.
 
         HorizontalScrollView hs = new CardRow(ctx);
         hs.setHorizontalScrollBarEnabled(false);
@@ -1525,8 +1591,17 @@ public class HomeGrid implements SettingsPanel.Host {
                 if (all.get(i).type == AppModel.TYPE_SHORTCUT) pills.add(all.get(i));
             }
         }
-        pills.add(barItem(AppModel.SC_MORE, ctx.getString(R.string.home_sc_more), "more"));
-        pills.add(barItem(AppModel.SC_SETTINGS, ctx.getString(R.string.home_sc_settings), "settings"));
+        if (dock) {
+            String prof = Taste.selected(ctx);
+            AppModel.Item who = barItem(AppModel.SC_PROFILE, DiscoverPanel.name(ctx, prof), "search");
+            who.icon = avatarBitmap(prof, dp(40));
+            pills.add(who);
+            pills.add(barItem(AppModel.SC_SEARCH, ctx.getString(R.string.dc_search_pill), "search"));
+            pills.add(barItem(AppModel.SC_EXPLORE, ctx.getString(R.string.dc_explore), "explore"));
+        }
+        // Two different things: Amazon's own settings (network, picture, sound) and this app's.
+        pills.add(barItem(AppModel.SC_MORE, ctx.getString(R.string.bar_system), "equipment"));
+        pills.add(barItem(AppModel.SC_SETTINGS, ctx.getString(R.string.bar_app), "settings"));
         for (int i = 0; i < pills.size(); i++) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, dp(PILL_H_DP));
@@ -1565,6 +1640,20 @@ public class HomeGrid implements SettingsPanel.Host {
     }
 
     private static final int PILL_H_DP = 40;
+
+    /** A profile's round avatar, small enough for a pill. */
+    private Bitmap avatarBitmap(String profile, int px) {
+        int res = profile.equals(Taste.LENA) ? R.drawable.ic_av_lena
+                : profile.equals(Taste.BOTH) ? R.drawable.ic_av_both : R.drawable.ic_av_vini;
+        try {
+            Bitmap src = BitmapFactory.decodeResource(ctx.getResources(), res);
+            Bitmap out = Bitmap.createScaledBitmap(src, px, px, true);
+            if (out != src) src.recycle();
+            return out;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
 
     private AppModel.Item barItem(String action, String label, String icon) {
         AppModel.Item it = new AppModel.Item();
@@ -2370,6 +2459,28 @@ public class HomeGrid implements SettingsPanel.Host {
         }
         if (it.type == AppModel.TYPE_RESTORE) {
             restoreReverted();
+            return;
+        }
+        if (it.type == AppModel.TYPE_MORE) {
+            ExplorePanel.open(ctx, panelHost, true);
+            return;
+        }
+        if (it.type == AppModel.TYPE_SHORTCUT && AppModel.SC_EXPLORE.equals(it.cls)) {
+            ExplorePanel.open(ctx, panelHost, true);
+            return;
+        }
+        if (it.type == AppModel.TYPE_TITLE) {
+            Cinemeta.Title t = Recs.title(it.pkg);
+            if (t != null) DiscoverPanel.showTitle(ctx, panelHost, t);
+            return;
+        }
+        if (it.type == AppModel.TYPE_SHORTCUT && AppModel.SC_PROFILE.equals(it.cls)) {
+            Taste.select(ctx, Taste.next(Taste.selected(ctx)));
+            rebuild();
+            return;
+        }
+        if (it.type == AppModel.TYPE_SHORTCUT && AppModel.SC_SEARCH.equals(it.cls)) {
+            DiscoverPanel.showSearch(ctx, panelHost);
             return;
         }
         if (it.type == AppModel.TYPE_SHORTCUT) {

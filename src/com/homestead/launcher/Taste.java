@@ -56,6 +56,14 @@ final class Taste {
     }
 
     private static JSONObject data;
+    private static boolean changed;
+
+    /** Whether a rating changed since last asked, so the home screen can redraw its row. */
+    static synchronized boolean consumeChanged() {
+        boolean c = changed;
+        changed = false;
+        return c;
+    }
 
     private static SharedPreferences sp(Context c) {
         return c.getSharedPreferences(FILE, Context.MODE_PRIVATE);
@@ -133,6 +141,7 @@ final class Taste {
                         .put("g", g.toString()).put("r", rating).put("at", System.currentTimeMillis()));
             }
         } catch (Exception ignored) { }
+        changed = true;
         save(c);
     }
 

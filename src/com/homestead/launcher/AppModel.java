@@ -72,6 +72,10 @@ public final class AppModel {
     public static final int TYPE_SHORTCUT = 7;
     /** The Discover page: search, where to watch, profiles and recommendations. */
     public static final int TYPE_DISCOVER = 8;
+    /** A recommended title on the home screen; pkg holds its IMDb id. */
+    public static final int TYPE_TITLE = 9;
+    /** The "see more" tile at the end of the picks row. */
+    public static final int TYPE_MORE = 10;
 
     static final String LIVETV_PKG = "com.amazon.tv.livetv";
     static final String LIVETV_SVC = "com.amazon.tv.livetv.TuneService";
@@ -81,6 +85,10 @@ public final class AppModel {
     /** Shortcut actions that are not an Amazon settings screen: the top bar's own two pills. */
     static final String SC_MORE = "homestead:more";
     static final String SC_SETTINGS = "homestead:settings";
+    /** The top bar's profile and search pills. */
+    static final String SC_PROFILE = "homestead:profile";
+    static final String SC_SEARCH = "homestead:search";
+    static final String SC_EXPLORE = "homestead:explore";
     static final String AMAZON_LAUNCHER = "com.amazon.tv.launcher";
     /** Apple AirPlay & HomeKit. Fire OS only lets its own Settings open it, so we fall back. */
     static final String AIRPLAY_PKG = "com.apple.airplay.amazon.airplay";
@@ -144,6 +152,8 @@ public final class AppModel {
             if (type == TYPE_SETTINGS) return "sys:settings";
             if (type == TYPE_HEALTH) return "sys:health";
             if (type == TYPE_DISCOVER) return "sys:discover";
+            if (type == TYPE_TITLE) return "tt:" + pkg;
+            if (type == TYPE_MORE) return "sys:more";
             return "app:" + pkg;
         }
     }
@@ -306,7 +316,7 @@ public final class AppModel {
 
                 Drawable raw = null;
                 try { raw = ai.loadBanner(pm); } catch (Throwable t) { raw = null; }
-                a.banner = fitBanner(c, toBitmap(c, raw, cellW, cellH, false));
+                a.banner = fitBanner(c, toBitmap(c, raw, cellW, cellH, false), a.label);
                 raw = null;
                 a.tvApp = (ci == 0) || a.banner != null;
                 if (a.banner != null) a.accent = dominantColor(a.banner);
@@ -479,6 +489,8 @@ public final class AppModel {
     /** Launchable activities and HDMI inputs, as a string to compare between loads. */
     private static String signature(Context c) {
         List<String> parts = new ArrayList<String>();
+        // The dock design names its tiles on their art, so a change of design redraws it.
+        parts.add("dock:" + Prefs.dockLayout(c));
         try {
             PackageManager pm = c.getPackageManager();
             String[] cats = { Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER };
@@ -832,7 +844,7 @@ public final class AppModel {
      * A banner as a rounded, tile-sized bitmap. A banner that is not 16:9 is centred at its own
      * shape on a band of its dominant colour, so the tile (drawn FIT_XY) never stretches it.
      */
-    private static Bitmap fitBanner(Context c, Bitmap b) {
+    private static Bitmap fitBanner(Context c, Bitmap b, String label) {
         if (b == null) return null;
         try {
             Bitmap out = Bitmap.createBitmap(cellW, cellH, Bitmap.Config.ARGB_8888);
@@ -853,10 +865,30 @@ public final class AppModel {
                 int l = (cellW - dw) / 2, t = (cellH - dh) / 2;
                 cv.drawBitmap(b, null, new Rect(l, t, l + dw, t + dh), p);
             }
+            if (label != null && Prefs.dockLayout(c)) nameOn(cv, label, cellW, cellH);
             return out;
         } catch (Throwable t) {
             return b;
         }
+    }
+
+    /**
+     * The app's name at the foot of its tile on a dark fade, as the picks have theirs, so the
+     * dock and the grid need no title line that would go on naming the app after the focus
+     * has left it.
+     */
+    private static void nameOn(Canvas cv, String label, int w, int h) {
+        Paint fade = new Paint();
+        fade.setShader(new android.graphics.LinearGradient(0, h * 0.58f, 0, h, 0x00000000, 0x99000000,
+                android.graphics.Shader.TileMode.CLAMP));
+        cv.drawRect(0, 0, w, h, fade);
+        android.text.TextPaint tp = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
+        tp.setColor(0xFFFFFFFF);
+        tp.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        tp.setTextSize(h * 0.1f);
+        float pad = w * 0.05f;
+        CharSequence fit = android.text.TextUtils.ellipsize(label, tp, w - 2 * pad, android.text.TextUtils.TruncateAt.END);
+        cv.drawText(fit, 0, fit.length(), pad, h - pad * 0.7f, tp);
     }
 
     // ------------------------------------------------------------------ ordering

@@ -43,7 +43,7 @@ final class Cinemeta {
     private Cinemeta() { }
 
     static final class Title {
-        String id = "", name = "", type = "movie", year = "", poster = "", desc = "", runtime = "";
+        String id = "", name = "", type = "movie", year = "", poster = "", desc = "", runtime = "", trailer = "", country = "";
         float rating;
         String[] genres = new String[0];
 
@@ -55,8 +55,8 @@ final class Cinemeta {
     /** Movies and series matching a text, interleaved so both kinds show near the top. */
     static List<Title> search(String query) throws IOException {
         String q = URLEncoder.encode(query.trim(), "UTF-8").replace("+", "%20");
-        List<Title> movies = list(BASE + "/catalog/movie/top/search=" + q + ".json", "movie", 512 * 1024);
-        List<Title> series = list(BASE + "/catalog/series/top/search=" + q + ".json", "series", 512 * 1024);
+        List<Title> movies = list(BASE + "/catalog/movie/top/search=" + q + ".json", "movie", 512 * 1024, 20);
+        List<Title> series = list(BASE + "/catalog/series/top/search=" + q + ".json", "series", 512 * 1024, 20);
         List<Title> out = new ArrayList<Title>();
         for (int i = 0; i < Math.max(movies.size(), series.size()) && out.size() < 16; i++) {
             if (i < movies.size()) out.add(movies.get(i));
@@ -66,7 +66,7 @@ final class Cinemeta {
     }
 
     /** A catalogue response, read as it arrives; only the fields kept are ever built. */
-    private static List<Title> list(String url, String type, int max) throws IOException {
+    private static List<Title> list(String url, String type, int max, int cap) throws IOException {
         List<Title> out = new ArrayList<Title>();
         JsonReader r = new JsonReader(Net.reader(url, max));
         try {
@@ -78,8 +78,8 @@ final class Cinemeta {
                     Title t = readTitle(r);
                     t.type = type;
                     if (t.id.startsWith("tt") && !t.name.isEmpty()) out.add(t);
-                    // A genre list is 50 titles of 12 KB each; the first 40 are all that is used.
-                    if (out.size() >= 40) return out;
+                    // A genre list is 50 titles of 12 KB each; stop once the wanted ones are in.
+                    if (out.size() >= cap) return out;
                 }
                 r.endArray();
             }
@@ -109,6 +109,20 @@ final class Cinemeta {
         throw new IOException("no meta");
     }
 
+    // ------------------------------------------------------------------ paging
+
+    /**
+     * One page (up to 50) of the top list, from skip, optionally of one genre. Stremio's addon
+     * protocol: extra arguments sit in the path, joined by "&".
+     */
+    static List<Title> page(String type, String genre, int skip) throws IOException {
+        StringBuilder extra = new StringBuilder();
+        if (genre != null && !genre.isEmpty()) extra.append("genre=").append(URLEncoder.encode(genre, "UTF-8").replace("+", "%20"));
+        if (skip > 0) extra.append(extra.length() == 0 ? "" : "&").append("skip=").append(skip);
+        String url = BASE + "/catalog/" + type + "/top" + (extra.length() == 0 ? "" : "/" + extra) + ".json";
+        return list(url, type, 4 * 1024 * 1024, 50);
+    }
+
     // ------------------------------------------------------------------ genre lists
 
     /**
@@ -121,7 +135,7 @@ final class Cinemeta {
             try { return readCache(f); } catch (Exception ignored) { }
         }
         List<Title> out = list(BASE + "/catalog/" + type + "/top/genre="
-                + URLEncoder.encode(genre, "UTF-8").replace("+", "%20") + ".json", type, 4 * 1024 * 1024);
+                + URLEncoder.encode(genre, "UTF-8").replace("+", "%20") + ".json", type, 4 * 1024 * 1024, 40);
         if (out.size() > 40) out = new ArrayList<Title>(out.subList(0, 40));
         try { writeCache(f, out); } catch (Exception ignored) { }
         return out;
@@ -182,7 +196,25 @@ final class Cinemeta {
         while (r.hasNext()) {
             String k = r.nextName();
             JsonToken tok = r.peek();
-            if (k.equals("genres") && tok == JsonToken.BEGIN_ARRAY) {
+            if ((k.equals("trailerStreams") || k.equals("trailers")) && tok == JsonToken.BEGIN_ARRAY) {
+                // The first YouTube id; every other field of these entries is skipped.
+                r.beginArray();
+                while (r.hasNext()) {
+                    if (r.peek() != JsonToken.BEGIN_OBJECT) { r.skipValue(); continue; }
+                    r.beginObject();
+                    while (r.hasNext()) {
+                        String f = r.nextName();
+                        if ((f.equals("ytId") || f.equals("source")) && r.peek() == JsonToken.STRING) {
+                            String v = r.nextString();
+                            if (t.trailer.isEmpty() && v.matches("[A-Za-z0-9_-]{6,20}")) t.trailer = v;
+                        } else {
+                            r.skipValue();
+                        }
+                    }
+                    r.endObject();
+                }
+                r.endArray();
+            } else if (k.equals("genres") && tok == JsonToken.BEGIN_ARRAY) {
                 List<String> g = new ArrayList<String>();
                 r.beginArray();
                 while (r.hasNext()) {
@@ -198,6 +230,7 @@ final class Cinemeta {
                 else if (k.equals("poster")) t.poster = small(v);
                 else if (k.equals("description")) t.desc = v;
                 else if (k.equals("runtime")) t.runtime = v;
+                else if (k.equals("country")) t.country = v;
                 else if (k.equals("imdbRating")) {
                     try { t.rating = Float.parseFloat(v); } catch (NumberFormatException ignored) { }
                 }

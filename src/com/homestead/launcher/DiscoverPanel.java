@@ -17,6 +17,7 @@ import android.graphics.Bitmap;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
+import android.widget.LinearLayout;
 import android.widget.ImageView;
 import android.widget.Toast;
 
@@ -26,6 +27,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Discover: search a title, see which of the installed apps has it, rate it as Vini or Lena,
@@ -96,6 +98,16 @@ final class DiscoverPanel {
         return p.root;
     }
 
+    /** The search page, from the home screen's search pill. */
+    static void showSearch(Context c, SettingsPanel.Host host) {
+        host.showPanel(searchPanel(c, host, "", null, null).root);
+    }
+
+    /** One title's page (where to watch, trailer, rating), from a tile of the home screen. */
+    static void showTitle(Context c, SettingsPanel.Host host, Cinemeta.Title t) {
+        openDetail(c, host, t);
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private static Panel waiting(final Context c, final SettingsPanel.Host host, String title, String message) {
@@ -160,13 +172,40 @@ final class DiscoverPanel {
         }, 350);
     }
 
+    /**
+     * Fetches the Portuguese title and synopsis of the first titles of a list, a few at a time,
+     * so the list is drawn already in Portuguese rather than changing as it is scrolled. Waits
+     * at most a few seconds; what did not arrive is filled in later, on focus.
+     */
+    static void prefetch(List<Cinemeta.Title> list) {
+        List<Future<?>> jobs = new ArrayList<Future<?>>();
+        for (int i = 0; i < list.size() && i < 20; i++) {
+            final Cinemeta.Title t = list.get(i);
+            if (Where.cachedInfo(t.id) != null) continue;
+            jobs.add(FETCH.submit(new Runnable() {
+                public void run() { try { Where.info(t.id, t.name); } catch (Exception ignored) { } }
+            }));
+        }
+        long end = System.currentTimeMillis() + 8000;
+        for (Future<?> f : jobs) {
+            try { f.get(Math.max(1, end - System.currentTimeMillis()), TimeUnit.MILLISECONDS); }
+            catch (Exception ignored) { }
+        }
+    }
+
+    /** The synopsis, led by the original title when the Portuguese one is not the same. */
+    private static String withOriginal(Context c, String shown, String original, String desc) {
+        if (original == null || original.isEmpty() || shown.equalsIgnoreCase(original)) return desc;
+        return c.getString(R.string.dc_original_title, original) + "\n\n" + desc;
+    }
+
     private static void applyInfo(Context c, Panel.Row r, Cinemeta.Title t, Where.Info i) {
         boolean pt = i != null && !i.title.isEmpty();
         String name = pt ? i.title : t.name;
         r.setLabel(t.year.isEmpty() ? name : name + " (" + t.year + ")");
         String desc = i != null && !i.desc.isEmpty() ? i.desc
                 : !t.desc.isEmpty() ? t.desc : c.getString(R.string.dc_no_synopsis);
-        r.setHelp(desc);
+        r.setHelp(withOriginal(c, name, t.name, desc));
     }
 
     private static void addTitles(final Context c, final SettingsPanel.Host host, Panel p, List<Cinemeta.Title> list) {
@@ -175,7 +214,10 @@ final class DiscoverPanel {
             final Panel.Row r = p.addRow(label(t), kind(c, t), new Runnable() {
                 public void run() { openDetail(c, host, t); }
             });
-            r.setOnFocus(new Runnable() { public void run() { showInfo(c, r, t); } });
+            Where.Info known = Where.cachedInfo(t.id);
+            if (known != null) applyInfo(c, r, t, known);
+            // Only a title whose text could not be fetched up front is filled in on focus.
+            else r.setOnFocus(new Runnable() { public void run() { showInfo(c, r, t); } });
             loadThumb(r.setThumb(36, 54), t.poster);
         }
     }
@@ -217,6 +259,7 @@ final class DiscoverPanel {
             public void run() {
                 List<Cinemeta.Title> res = null;
                 try { res = Cinemeta.search(q); } catch (Exception ignored) { }
+                if (res != null) prefetch(res);
                 final List<Cinemeta.Title> found = res;
                 UI.post(new Runnable() {
                     public void run() {
@@ -256,6 +299,7 @@ final class DiscoverPanel {
                 }
                 final boolean offline = pool.isEmpty() && failed > 0;
                 final List<Cinemeta.Title> ranked = alternate(Taste.rank(c, prof, pool));
+                prefetch(ranked);
                 System.gc();
                 UI.post(new Runnable() {
                     public void run() {
@@ -269,7 +313,7 @@ final class DiscoverPanel {
     }
 
     /** Movies and series in turn, each in its own order, so neither kind crowds out the other. */
-    private static List<Cinemeta.Title> alternate(List<Cinemeta.Title> ranked) {
+    static List<Cinemeta.Title> alternate(List<Cinemeta.Title> ranked) {
         List<Cinemeta.Title> movies = new ArrayList<Cinemeta.Title>(), series = new ArrayList<Cinemeta.Title>();
         for (Cinemeta.Title t : ranked) (t.series() ? series : movies).add(t);
         List<Cinemeta.Title> out = new ArrayList<Cinemeta.Title>();
@@ -313,7 +357,10 @@ final class DiscoverPanel {
         for (final Taste.Vote v : votes) {
             final Cinemeta.Title t = new Cinemeta.Title();
             t.id = v.id; t.name = v.name; t.type = v.type; t.year = v.year; t.genres = v.genres;
-            p.addRow(label(t), ratingLabel(c, v.rating), new Runnable() {
+            Where.Info known = Where.cachedInfo(v.id);
+            String shown = known != null && !known.title.isEmpty()
+                    ? (t.year.isEmpty() ? known.title : known.title + " (" + t.year + ")") : label(t);
+            p.addRow(shown, ratingLabel(c, v.rating), new Runnable() {
                 public void run() { openDetail(c, host, t); }
             });
         }
@@ -370,7 +417,8 @@ final class DiscoverPanel {
     private static Panel detailPanel(final Context c, final SettingsPanel.Host host,
                                      final Cinemeta.Title t, List<Where.Offer> offers, Where.Info info) {
         final String heading = info != null && !info.title.isEmpty() ? info.title : t.name;
-        final String synopsis = info != null && !info.desc.isEmpty() ? info.desc : t.desc;
+        final String synopsis = withOriginal(c, heading, t.name,
+                info != null && !info.desc.isEmpty() ? info.desc : t.desc);
         StringBuilder sub = new StringBuilder(c.getString(t.series() ? R.string.dc_type_series : R.string.dc_type_movie));
         if (!t.year.isEmpty()) sub.append("  ·  ").append(t.year);
         if (!t.runtime.isEmpty()) sub.append("  ·  ").append(t.runtime);
@@ -404,27 +452,36 @@ final class DiscoverPanel {
             });
         }
 
+        if (Where.installed(c, Where.YOUTUBE_PKG)) {
+            p.addRow(c.getString(R.string.dc_trailer), "YouTube", new Runnable() {
+                public void run() { launch(c, Where.YOUTUBE_PKG, "YouTube", Where.trailerLink(t, heading), t); }
+            });
+        }
+
         p.addHeader(c.getString(R.string.dc_rate_header, name(c, prof)));
         if (!synopsis.isEmpty()) p.addSectionHelp(synopsis);
         final int[] marks = {Taste.LOVE, Taste.LIKE, Taste.NO};
-        final Panel.Row[] rows = new Panel.Row[3];
+        final int[] glyphs = {R.drawable.ic_rate_love, R.drawable.ic_rate_like, R.drawable.ic_rate_no};
+        final int[] colors = {0xFFFF6B9A, 0xFF7BD88F, 0xFFF0B35A};
+        final Panel.IconButton[] buttons = new Panel.IconButton[3];
         final Runnable[] refresh = new Runnable[1];
         refresh[0] = new Runnable() {
             public void run() {
                 int now = Taste.vote(c, prof, t.id);
-                for (int i = 0; i < 3; i++) rows[i].setValue(now == marks[i] ? "✓" : "");
+                for (int i = 0; i < 3; i++) buttons[i].setOn(now == marks[i]);
             }
         };
+        LinearLayout bar = p.addIconBar();
         for (int i = 0; i < 3; i++) {
             final int mark = marks[i];
-            rows[i] = p.addRow(ratingLabel(c, mark), "", new Runnable() {
+            buttons[i] = p.addIcon(bar, glyphs[i], ratingLabel(c, mark), colors[i], new Runnable() {
                 public void run() {
                     Taste.rate(c, prof, t, mark);
                     refresh[0].run();
                 }
             });
         }
-        p.addRow(c.getString(R.string.dc_unrate), "", new Runnable() {
+        p.addIcon(bar, R.drawable.ic_rate_clear, c.getString(R.string.dc_unrate_short), 0xFFA9BACC, new Runnable() {
             public void run() {
                 Taste.rate(c, prof, t, 0);
                 refresh[0].run();

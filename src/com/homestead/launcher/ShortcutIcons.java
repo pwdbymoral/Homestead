@@ -116,6 +116,17 @@ final class ShortcutIcons {
                         cx + dx * s * 0.40f, cy + dy * s * 0.40f, line);
             }
             c.drawCircle(cx, cy, s * 0.28f, line);
+        } else if ("explore".equals(id)) {
+            for (int i = 0; i < 2; i++) {
+                for (int j = 0; j < 2; j++) {
+                    c.drawRoundRect(new RectF(s * (0.16f + i * 0.36f), s * (0.16f + j * 0.36f),
+                            s * (0.16f + i * 0.36f + 0.32f), s * (0.16f + j * 0.36f + 0.32f)),
+                            s * 0.06f, s * 0.06f, line);
+                }
+            }
+        } else if ("search".equals(id)) {
+            c.drawCircle(s * 0.44f, s * 0.44f, s * 0.26f, line);
+            c.drawLine(s * 0.63f, s * 0.63f, s * 0.86f, s * 0.86f, line);
         } else if ("equipment".equals(id)) {
             // A TV with a soundbar under it.
             c.drawRoundRect(new RectF(s * 0.14f, s * 0.14f, s * 0.86f, s * 0.58f), s * 0.05f, s * 0.05f, line);
