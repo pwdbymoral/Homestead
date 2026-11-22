@@ -58,6 +58,7 @@ New-Item -ItemType Directory -Force classes, dex, 'res\drawable-nodpi' | Out-Nul
 
 Write-Host '==> artwork'
 Run 'java' @('tools\MakeArt.java', 'res\drawable-nodpi') | Out-Null
+Run 'java' @('tools\MakeAppIcons.java', 'res\drawable-nodpi') | Out-Null
 Run 'java' @('tools\MakeLandscapes.java', 'assets') | Out-Null
 
 Write-Host '==> aapt2 compile'

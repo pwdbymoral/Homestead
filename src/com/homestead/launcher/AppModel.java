@@ -297,15 +297,20 @@ public final class AppModel {
 
                 Drawable raw = null;
                 try { raw = ai.loadBanner(pm); } catch (Throwable t) { raw = null; }
-                a.banner = toBitmap(c, raw, cellW, cellH, true);
+                a.banner = fitBanner(c, toBitmap(c, raw, cellW, cellH, false));
                 raw = null;
                 a.tvApp = (ci == 0) || a.banner != null;
                 if (a.banner != null) a.accent = dominantColor(a.banner);
                 // Icons are only shown when there is no banner, so only decode them then.
                 if (a.banner == null) {
                     Drawable ic = null;
+                    // System apps that ship no icon of their own get one drawn for them.
+                    int own = ownIcon(ri.activityInfo.packageName);
+                    if (own != 0) {
+                        try { ic = c.getResources().getDrawable(own); } catch (Throwable t) { ic = null; }
+                    }
                     // A wide tile draws the icon at tile height: take the sharpest density the app ships.
-                    if (wide) {
+                    if (ic == null && wide) {
                         try {
                             ic = pm.getResourcesForApplication(ri.activityInfo.applicationInfo)
                                     .getDrawableForDensity(ri.getIconResource(), DisplayMetrics.DENSITY_XXXHIGH);
@@ -314,6 +319,8 @@ public final class AppModel {
                     if (ic == null) {
                         try { ic = ri.loadIcon(pm); } catch (Throwable t) { ic = null; }
                     }
+                    // Android's green robot means the app has no icon: a letter on a colour reads better.
+                    if (isDefaultIcon(pm, ic)) ic = letterIcon(a.label, a.pkg);
                     if (wide) {
                         a.banner = iconTile(c, ic, cellW, cellH);
                         if (a.banner != null) a.accent = dominantColor(a.banner);
@@ -770,6 +777,76 @@ public final class AppModel {
             return bmp;
         } catch (Throwable t) {
             return null;
+        }
+    }
+
+    /** The drawable for a system app that has no icon of its own, or 0. */
+    private static int ownIcon(String pkg) {
+        if ("com.amazon.vizzini.ftvcds".equals(pkg)) return R.drawable.ic_app_wsiw;
+        if ("com.amazon.ftv.profilepicker".equals(pkg)) return R.drawable.ic_app_profile;
+        if ("com.android.traceur".equals(pkg)) return R.drawable.ic_app_trace;
+        if ("com.amazon.ssm".equals(pkg)) return R.drawable.ic_app_ssm;
+        return 0;
+    }
+
+    private static boolean isDefaultIcon(PackageManager pm, Drawable ic) {
+        try {
+            if (ic == null) return true;
+            Drawable d = pm.getDefaultActivityIcon();
+            return ic.getConstantState() != null && d.getConstantState() != null
+                    && ic.getConstantState().equals(d.getConstantState());
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** A rounded square in a colour taken from the package name, with the app's first letter. */
+    private static Drawable letterIcon(String label, String pkg) {
+        final int size = 256;
+        Bitmap b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(b);
+        float[] hsv = { Math.abs(pkg.hashCode()) % 360, 0.55f, 0.62f };
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(android.graphics.Color.HSVToColor(hsv));
+        cv.drawRoundRect(new RectF(20, 20, size - 20, size - 20), 56, 56, p);
+        String t = (label == null || label.trim().isEmpty()) ? "?"
+                : label.trim().substring(0, 1).toUpperCase();
+        p.setColor(0xFFFFFFFF);
+        p.setTextSize(150);
+        p.setTextAlign(Paint.Align.CENTER);
+        p.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        cv.drawText(t, size / 2f, size / 2f + 52, p);
+        return new android.graphics.drawable.BitmapDrawable(b);
+    }
+
+    /**
+     * A banner as a rounded, tile-sized bitmap. A banner that is not 16:9 is centred at its own
+     * shape on a band of its dominant colour, so the tile (drawn FIT_XY) never stretches it.
+     */
+    private static Bitmap fitBanner(Context c, Bitmap b) {
+        if (b == null) return null;
+        try {
+            Bitmap out = Bitmap.createBitmap(cellW, cellH, Bitmap.Config.ARGB_8888);
+            Canvas cv = new Canvas(out);
+            Path clip = new Path();
+            float r = dp(c, CORNER_DP);
+            clip.addRoundRect(new RectF(0, 0, cellW, cellH), r, r, Path.Direction.CW);
+            cv.clipPath(clip);
+            Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
+            float tile = (float) cellW / (float) cellH;
+            float shape = (float) b.getWidth() / (float) b.getHeight();
+            if (Math.abs(shape - tile) / tile < 0.04f) {
+                cv.drawBitmap(b, null, new Rect(0, 0, cellW, cellH), p);
+            } else {
+                cv.drawColor(dominantColor(b));
+                float s = Math.min((float) cellW / b.getWidth(), (float) cellH / b.getHeight());
+                int dw = Math.round(b.getWidth() * s), dh = Math.round(b.getHeight() * s);
+                int l = (cellW - dw) / 2, t = (cellH - dh) / 2;
+                cv.drawBitmap(b, null, new Rect(l, t, l + dw, t + dh), p);
+            }
+            return out;
+        } catch (Throwable t) {
+            return b;
         }
     }
 
