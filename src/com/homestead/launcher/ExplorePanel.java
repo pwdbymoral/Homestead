@@ -271,7 +271,7 @@ final class ExplorePanel {
                 List<Cinemeta.Title> batch = null;
                 try {
                     batch = p.next();
-                    if (!batch.isEmpty()) DiscoverPanel.prefetch(batch);
+                    if (!batch.isEmpty()) DiscoverPanel.prefetch(c, batch);
                 } catch (IOException e) {
                     batch = null;
                 }

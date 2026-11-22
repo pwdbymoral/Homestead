@@ -873,4 +873,9 @@
   <string name="dc_x_loading_more">Loading more...</string>
   <string name="dc_x_end">That is all for this filter.</string>
   <string name="dc_x_none">Nothing found for this filter.</string>
+  <string name="dc_open_search">Opening %1$s: search for \"%2$s\".</string>
+  <string name="dc_sources">Data sources</string>
+  <string name="dc_tmdb_on">TMDB: on. It gives the Portuguese titles and synopses and stands in if JustWatch fails.</string>
+  <string name="dc_tmdb_off">TMDB: off. To turn it on, save a free TMDB key in /sdcard/Homestead/tmdb-key.txt.</string>
+  <string name="dc_credits">Catalogue by Cinemeta (Stremio) and where to watch by JustWatch. This product uses the TMDB API but is not endorsed or certified by TMDB.</string>
 </resources>

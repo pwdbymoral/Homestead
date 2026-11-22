@@ -299,7 +299,7 @@ final class Recs {
             parts.add(FETCH.submit(new Runnable() {
                 public void run() {
                     try {
-                        Where.Info i = Where.info(t.id, t.name);
+                        Where.Info i = Where.info(c, t.id, t.name);
                         if (i != null && !i.title.isEmpty()) synchronized (names) { names.put(t.id, i.title); }
                     } catch (Exception ignored) { }
                     File img = image(c, t.id);

@@ -101,24 +101,94 @@ final class Where {
     /** The Portuguese text already fetched for a title, or null. */
     static synchronized Info cachedInfo(String imdbId) { return INFO.get(imdbId); }
 
-    /** Offers and Portuguese text in one request; the text is kept for the lists. */
-    static Result lookup(String imdbId, String title) throws IOException {
-        JSONObject root = request(imdbId, title);
-        Info info = infoOf(root, imdbId);
-        if (info != null) synchronized (Where.class) { INFO.put(imdbId, info); }
-        return new Result(parse(root, imdbId), info);
+    // ------------------------------------------------------------------ the breaker
+
+    private static long justWatchOffUntil;
+
+    /**
+     * JustWatch answering 403 or 429 means it has stopped serving this client; asking again
+     * only prolongs that. Calls to it are skipped for half an hour.
+     */
+    static synchronized boolean justWatchOff() {
+        return System.currentTimeMillis() < justWatchOffUntil;
     }
 
-    /** Only the Portuguese text, for a row of a list that has focus. */
-    static Info info(String imdbId, String title) throws IOException {
+    private static synchronized void noteJustWatch(IOException e) {
+        String m = e.getMessage();
+        if (m != null && (m.startsWith("HTTP 403") || m.startsWith("HTTP 429"))) {
+            justWatchOffUntil = System.currentTimeMillis() + 30L * 60L * 1000L;
+        }
+    }
+
+    private static void remember(String imdbId, Info info) {
+        synchronized (Where.class) { INFO.put(imdbId, info); }
+    }
+
+    // ------------------------------------------------------------------ lookups
+
+    /**
+     * What the title page needs: where it can be watched and the Portuguese text. JustWatch is
+     * asked for the offers, since its links open the title itself in the app; TMDB, when it has
+     * a key, gives the Portuguese text and stands in for the offers if JustWatch fails or has
+     * none (those open the app, not the title). Fails only when neither answered.
+     */
+    static Result lookup(Context c, String imdbId, String title) throws IOException {
+        Tmdb.Data tmdb = null;
+        if (Tmdb.available(c)) {
+            try { tmdb = Tmdb.fetch(c, imdbId, true); } catch (IOException ignored) { }
+        }
+        List<Offer> offers = null;
+        Info jwInfo = null;
+        IOException jwFailure = null;
+        if (justWatchOff()) {
+            jwFailure = new IOException("JustWatch is off");
+        } else {
+            try {
+                JSONObject root = request(imdbId, title);
+                offers = parse(root, imdbId);
+                jwInfo = infoOf(root, imdbId);
+            } catch (IOException e) {
+                noteJustWatch(e);
+                jwFailure = e;
+            }
+        }
+        if (offers == null && tmdb == null && jwFailure != null) throw jwFailure;
+        if ((offers == null || offers.isEmpty()) && tmdb != null) offers = tmdb.offers;
+        if (offers == null) offers = new ArrayList<Offer>();
+        Info info = tmdb != null && tmdb.found && (!tmdb.title.isEmpty() || !tmdb.desc.isEmpty())
+                ? new Info(tmdb.title, tmdb.desc) : jwInfo;
+        if (info != null) remember(imdbId, info);
+        return new Result(offers, info);
+    }
+
+    /**
+     * Only the Portuguese text, for a list. TMDB answers it exactly by IMDb id and without any
+     * of JustWatch's volume, so it comes first when there is a key; JustWatch is the reserve.
+     * A title neither has text for is remembered too, so it is not asked for again.
+     */
+    static Info info(Context c, String imdbId, String title) throws IOException {
         Info hit = cachedInfo(imdbId);
         if (hit != null) return hit;
-        Info got = lookup(imdbId, title).info;
-        // A title JustWatch has no text for is remembered too, so it is not asked for again.
-        if (got == null) {
-            got = new Info("", "");
-            synchronized (Where.class) { INFO.put(imdbId, got); }
+        if (Tmdb.available(c)) {
+            try {
+                Tmdb.Data d = Tmdb.fetch(c, imdbId, false);
+                if (d.found && (!d.title.isEmpty() || !d.desc.isEmpty())) {
+                    Info i = new Info(d.title, d.desc);
+                    remember(imdbId, i);
+                    return i;
+                }
+            } catch (IOException ignored) { }
         }
+        if (justWatchOff()) throw new IOException("JustWatch is off");
+        Info got;
+        try {
+            got = infoOf(request(imdbId, title), imdbId);
+        } catch (IOException e) {
+            noteJustWatch(e);
+            throw e;
+        }
+        if (got == null) got = new Info("", "");
+        remember(imdbId, got);
         return got;
     }
 
@@ -141,6 +211,7 @@ final class Where {
     }
 
     private static JSONObject request(String imdbId, String title) throws IOException {
+        if (justWatchOff()) throw new IOException("JustWatch is off");
         if (imdbId == null || !imdbId.matches("tt\\d{5,12}")) throw new IOException("bad id");
         try {
             String query = "query($title:String!){popularTitles(country:\"BR\",filter:{searchQuery:$title},first:8)"

@@ -92,6 +92,9 @@ final class DiscoverPanel {
                 public void run() { host.showPanel(ratedPanel(c, host, prof).root); }
             }).opens().setHelp(c.getString(R.string.dc_rated_help));
         }
+        p.addHeader(c.getString(R.string.dc_sources));
+        p.addText(c.getString(Tmdb.available(c) ? R.string.dc_tmdb_on : R.string.dc_tmdb_off));
+        p.addText(c.getString(R.string.dc_credits));
         p.addRow(c.getString(R.string.set_back), "", new Runnable() {
             public void run() { host.closePanel(); }
         });
@@ -163,7 +166,7 @@ final class DiscoverPanel {
                 FETCH.execute(new Runnable() {
                     public void run() {
                         Where.Info info = null;
-                        try { info = Where.info(t.id, t.name); } catch (Exception ignored) { }
+                        try { info = Where.info(c, t.id, t.name); } catch (Exception ignored) { }
                         final Where.Info got = info;
                         UI.post(new Runnable() { public void run() { applyInfo(c, r, t, got); } });
                     }
@@ -177,13 +180,13 @@ final class DiscoverPanel {
      * so the list is drawn already in Portuguese rather than changing as it is scrolled. Waits
      * at most a few seconds; what did not arrive is filled in later, on focus.
      */
-    static void prefetch(List<Cinemeta.Title> list) {
+    static void prefetch(final Context c, List<Cinemeta.Title> list) {
         List<Future<?>> jobs = new ArrayList<Future<?>>();
         for (int i = 0; i < list.size() && i < 20; i++) {
             final Cinemeta.Title t = list.get(i);
             if (Where.cachedInfo(t.id) != null) continue;
             jobs.add(FETCH.submit(new Runnable() {
-                public void run() { try { Where.info(t.id, t.name); } catch (Exception ignored) { } }
+                public void run() { try { Where.info(c, t.id, t.name); } catch (Exception ignored) { } }
             }));
         }
         long end = System.currentTimeMillis() + 8000;
@@ -259,7 +262,7 @@ final class DiscoverPanel {
             public void run() {
                 List<Cinemeta.Title> res = null;
                 try { res = Cinemeta.search(q); } catch (Exception ignored) { }
-                if (res != null) prefetch(res);
+                if (res != null) prefetch(c, res);
                 final List<Cinemeta.Title> found = res;
                 UI.post(new Runnable() {
                     public void run() {
@@ -299,7 +302,7 @@ final class DiscoverPanel {
                 }
                 final boolean offline = pool.isEmpty() && failed > 0;
                 final List<Cinemeta.Title> ranked = alternate(Taste.rank(c, prof, pool));
-                prefetch(ranked);
+                prefetch(c, ranked);
                 System.gc();
                 UI.post(new Runnable() {
                     public void run() {
@@ -384,7 +387,7 @@ final class DiscoverPanel {
                     full = m;
                 } catch (Exception ignored) { }
                 Where.Result res = null;
-                try { res = Where.lookup(base.id, full.name.isEmpty() ? base.name : full.name); }
+                try { res = Where.lookup(c, base.id, full.name.isEmpty() ? base.name : full.name); }
                 catch (Exception ignored) { }
                 final Cinemeta.Title title = full;
                 final List<Where.Offer> found = res == null ? null : res.offers;
@@ -409,8 +412,10 @@ final class DiscoverPanel {
     }
 
     private static void launch(Context c, String pkg, String appName, String link, Cinemeta.Title t) {
+        boolean direct = link != null && !link.isEmpty();
         if (!Where.open(c, pkg, link)) {
-            Toast.makeText(c, c.getString(R.string.dc_open_failed, appName, t.name), Toast.LENGTH_LONG).show();
+            Toast.makeText(c, c.getString(direct ? R.string.dc_open_failed : R.string.dc_open_search, appName, t.name),
+                    Toast.LENGTH_LONG).show();
         }
     }
 

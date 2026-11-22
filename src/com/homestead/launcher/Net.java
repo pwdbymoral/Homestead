@@ -55,7 +55,16 @@ final class Net {
         return new String(bytes(url, body, maxBytes), "UTF-8");
     }
 
+    /** A GET with a bearer token, for TMDB's v4 read access token; null sends none. */
+    static String getAuth(String url, int maxBytes, String bearer) throws IOException {
+        return new String(bytes(url, null, maxBytes, bearer), "UTF-8");
+    }
+
     private static byte[] bytes(String url, String body, int maxBytes) throws IOException {
+        return bytes(url, body, maxBytes, null);
+    }
+
+    private static byte[] bytes(String url, String body, int maxBytes, String bearer) throws IOException {
         if (!url.startsWith("https://")) throw new IOException("https only");
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         try {
@@ -64,6 +73,7 @@ final class Net {
             c.setInstanceFollowRedirects(true);
             c.setRequestProperty("User-Agent", "Homestead");
             c.setRequestProperty("Accept", "application/json, image/*");
+            if (bearer != null) c.setRequestProperty("Authorization", "Bearer " + bearer);
             if (body != null) {
                 c.setRequestMethod("POST");
                 c.setDoOutput(true);

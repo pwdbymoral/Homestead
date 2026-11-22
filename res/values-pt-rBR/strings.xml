@@ -872,4 +872,9 @@
   <string name="dc_x_loading_more">Carregando mais...</string>
   <string name="dc_x_end">É tudo para este filtro.</string>
   <string name="dc_x_none">Nada encontrado para este filtro.</string>
+  <string name="dc_open_search">Abrindo %1$s: procure por \"%2$s\".</string>
+  <string name="dc_sources">Fontes dos dados</string>
+  <string name="dc_tmdb_on">TMDB: ativo. Fornece os títulos e as sinopses em português e entra no lugar do JustWatch se ele falhar.</string>
+  <string name="dc_tmdb_off">TMDB: desativado. Para ativar, grave uma chave gratuita do TMDB em /sdcard/Homestead/tmdb-key.txt.</string>
+  <string name="dc_credits">Catálogo do Cinemeta (Stremio) e onde assistir do JustWatch. Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.</string>
 </resources>
