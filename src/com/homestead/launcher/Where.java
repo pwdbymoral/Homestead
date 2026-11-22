@@ -1,0 +1,282 @@
+/*
+ * Homestead - a replacement home screen for Fire TV.
+ * Copyright (C) 2026 Homestead contributors
+ *
+ * This program is free software: you can redistribute it and/or modify it under the terms
+ * of the GNU General Public License as published by the Free Software Foundation, either
+ * version 3 of the License, or (at your option) any later version. It is distributed in
+ * the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General
+ * Public License for more details. You should have received a copy of the GNU General
+ * Public License along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+package com.homestead.launcher;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Where a title can be watched in Brazil, and how to open it in the app that has it.
+ * Offers come from JustWatch's public GraphQL endpoint (unofficial: it may change without
+ * notice), matched to the exact IMDb id. Only the six services below are kept, and only
+ * links whose host fits the service, so a response cannot send the TV to another address.
+ *
+ * The query, the host checks and the link clean-up follow Pixel-TV's WatchAvailability
+ * (MIT), adapted to Fire OS package names.
+ */
+final class Where {
+
+    /** Service key, display name, Fire OS package. */
+    static final String[][] SERVICES = {
+            {"netflix", "Netflix", "com.netflix.ninja"},
+            {"prime", "Prime Video", "com.amazon.firebat"},
+            {"apple", "Apple TV", "com.apple.atve.amazon.appletv"},
+            {"globoplay", "Globoplay", "com.globo.globotv"},
+            {"max", "HBO Max", "com.hbo.hbonow"},
+            {"disney", "Disney+", "com.disney.disneyplus"},
+    };
+
+    static final String STREMIO_PKG = "com.stremio.one";
+
+    private Where() { }
+
+    static final class Offer {
+        final String service, name, pkg, url, kind;
+        final boolean channel;
+        final String channelName;
+
+        Offer(String service, String name, String pkg, String url, String kind,
+              boolean channel, String channelName) {
+            this.service = service; this.name = name; this.pkg = pkg; this.url = url;
+            this.kind = kind; this.channel = channel; this.channelName = channelName;
+        }
+    }
+
+    static boolean installed(Context c, String pkg) {
+        try {
+            c.getPackageManager().getPackageInfo(pkg, 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
+    }
+
+    // ------------------------------------------------------------------ lookup
+
+    /** The Portuguese title and synopsis of a title, when JustWatch has them. */
+    static final class Info {
+        final String title, desc;
+        Info(String title, String desc) { this.title = title; this.desc = desc; }
+    }
+
+    /** What one lookup brings: the offers and the Portuguese text. */
+    static final class Result {
+        final List<Offer> offers;
+        final Info info;
+        Result(List<Offer> offers, Info info) { this.offers = offers; this.info = info; }
+    }
+
+    private static final java.util.Map<String, Info> INFO = new java.util.LinkedHashMap<String, Info>(64, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Info> e) { return size() > 60; }
+    };
+
+    /** The Portuguese text already fetched for a title, or null. */
+    static synchronized Info cachedInfo(String imdbId) { return INFO.get(imdbId); }
+
+    /** Offers and Portuguese text in one request; the text is kept for the lists. */
+    static Result lookup(String imdbId, String title) throws IOException {
+        JSONObject root = request(imdbId, title);
+        Info info = infoOf(root, imdbId);
+        if (info != null) synchronized (Where.class) { INFO.put(imdbId, info); }
+        return new Result(parse(root, imdbId), info);
+    }
+
+    /** Only the Portuguese text, for a row of a list that has focus. */
+    static Info info(String imdbId, String title) throws IOException {
+        Info hit = cachedInfo(imdbId);
+        if (hit != null) return hit;
+        return lookup(imdbId, title).info;
+    }
+
+    private static Info infoOf(JSONObject root, String imdbId) {
+        JSONObject data = root.optJSONObject("data");
+        JSONObject popular = data == null ? null : data.optJSONObject("popularTitles");
+        JSONArray edges = popular == null ? null : popular.optJSONArray("edges");
+        if (edges == null) return null;
+        for (int i = 0; i < edges.length(); i++) {
+            JSONObject edge = edges.optJSONObject(i);
+            JSONObject node = edge == null ? null : edge.optJSONObject("node");
+            JSONObject content = node == null ? null : node.optJSONObject("content");
+            JSONObject ids = content == null ? null : content.optJSONObject("externalIds");
+            if (ids == null || !imdbId.equals(ids.optString("imdbId"))) continue;
+            String t = content.optString("title", ""), d = content.optString("shortDescription", "");
+            if (t.isEmpty() && d.isEmpty()) return null;
+            return new Info(t, d);
+        }
+        return null;
+    }
+
+    private static JSONObject request(String imdbId, String title) throws IOException {
+        if (imdbId == null || !imdbId.matches("tt\\d{5,12}")) throw new IOException("bad id");
+        try {
+            String query = "query($title:String!){popularTitles(country:\"BR\",filter:{searchQuery:$title},first:8)"
+                    + "{edges{node{content(country:\"BR\",language:\"pt-BR\"){title shortDescription externalIds{imdbId}}"
+                    + " ... on MovieOrShow{offers(country:\"BR\",platform:WEB){package{clearName technicalName}"
+                    + " standardWebURL monetizationType}}}}}}";
+            JSONObject body = new JSONObject().put("query", query)
+                    .put("variables", new JSONObject().put("title", title));
+            return new JSONObject(Net.post("https://apis.justwatch.com/graphql", body.toString(), 1024 * 1024));
+        } catch (org.json.JSONException e) {
+            throw new IOException("bad response");
+        }
+    }
+
+    /** One offer per service, the cheapest way first. */
+    static List<Offer> find(String imdbId, String title) throws IOException {
+        return parse(request(imdbId, title), imdbId);
+    }
+
+    static List<Offer> parse(JSONObject root, String imdbId) {
+        Map<String, Offer> best = new LinkedHashMap<String, Offer>();
+        JSONObject data = root.optJSONObject("data");
+        JSONObject popular = data == null ? null : data.optJSONObject("popularTitles");
+        JSONArray edges = popular == null ? null : popular.optJSONArray("edges");
+        if (edges == null) return new ArrayList<Offer>();
+        for (int i = 0; i < edges.length(); i++) {
+            JSONObject edge = edges.optJSONObject(i);
+            JSONObject node = edge == null ? null : edge.optJSONObject("node");
+            JSONObject content = node == null ? null : node.optJSONObject("content");
+            JSONObject ids = content == null ? null : content.optJSONObject("externalIds");
+            if (ids == null || !imdbId.equals(ids.optString("imdbId"))) continue;
+            JSONArray offers = node.optJSONArray("offers");
+            if (offers == null) continue;
+            for (int j = 0; j < offers.length(); j++) {
+                JSONObject o = offers.optJSONObject(j);
+                JSONObject pkg = o == null ? null : o.optJSONObject("package");
+                if (pkg == null) continue;
+                String kind = o.optString("monetizationType");
+                if (!(kind.equals("FLATRATE") || kind.equals("FREE") || kind.equals("ADS")
+                        || kind.equals("RENT") || kind.equals("BUY"))) continue;
+                String url = o.optString("standardWebURL");
+                String tech = pkg.optString("technicalName").toLowerCase(Locale.ROOT);
+                String svc = serviceFor(tech, url);
+                if (svc.isEmpty()) continue;
+                String link = cleanLink(svc, url);
+                if (link.isEmpty()) continue;
+                boolean channel = svc.equals("prime") && !tech.equals("amazonprimevideo")
+                        && !tech.equals("amazonprimevideowithads") && !tech.equals("amazon");
+                String[] s = service(svc);
+                Offer cand = new Offer(svc, s[1], s[2], link, kind, channel, pkg.optString("clearName"));
+                Offer old = best.get(svc);
+                if (old == null || rank(cand) < rank(old)) best.put(svc, cand);
+            }
+        }
+        List<Offer> out = new ArrayList<Offer>();
+        for (String[] s : SERVICES) {
+            Offer o = best.get(s[0]);
+            if (o != null) out.add(o);
+        }
+        return out;
+    }
+
+    private static int rank(Offer o) {
+        if (o.channel) return 2;
+        if (o.kind.equals("RENT") || o.kind.equals("BUY")) return 3;
+        return 0;
+    }
+
+    static String[] service(String key) {
+        for (String[] s : SERVICES) if (s[0].equals(key)) return s;
+        return new String[] {key, key, ""};
+    }
+
+    private static String serviceFor(String tech, String url) {
+        try {
+            URI uri = new URI(url);
+            if (!"https".equals(uri.getScheme()) || uri.getUserInfo() != null || uri.getPort() != -1) return "";
+            String host = uri.getHost();
+            if (host == null) return "";
+            if ((host.equals("www.netflix.com") || host.equals("netflix.com")) && tech.startsWith("netflix")) return "netflix";
+            if (host.equals("tv.apple.com") && (tech.equals("appletvplus") || tech.equals("itunes"))) return "apple";
+            if ((host.equals("app.primevideo.com") || host.equals("www.primevideo.com") || host.equals("www.amazon.com")
+                    || host.equals("www.amazon.com.br") || host.equals("watch.amazon.com")) && tech.startsWith("amazon")) return "prime";
+            if (host.equals("globoplay.globo.com") && tech.equals("globoplay")) return "globoplay";
+            if ((host.equals("www.max.com") || host.equals("play.max.com") || host.equals("www.hbomax.com")
+                    || host.equals("play.hbomax.com")) && (tech.equals("max") || tech.equals("hbomax"))) return "max";
+            if ((host.equals("www.disneyplus.com") || host.equals("www.disneyplus.com.br")) && tech.equals("disneyplus")) return "disney";
+        } catch (Exception ignored) { }
+        return "";
+    }
+
+    private static String cleanLink(String svc, String url) {
+        try {
+            URI uri = new URI(url);
+            String path = uri.getPath();
+            if (svc.equals("netflix")) {
+                Matcher m = Pattern.compile("/(?:title|watch)/(\\d+)").matcher(path);
+                return m.find() ? "https://www.netflix.com/title/" + m.group(1) : "";
+            }
+            if (svc.equals("prime")) {
+                if (uri.getHost().equals("app.primevideo.com")) return uri.toString();
+                if (uri.getHost().equals("www.primevideo.com")) {
+                    return new URI("https", "app.primevideo.com", path, uri.getQuery(), null).toString();
+                }
+                Matcher m = Pattern.compile("/(?:detail|dp|gp/video/detail)/([A-Za-z0-9.\\-]+)").matcher(path);
+                return m.find() ? "https://app.primevideo.com/detail?gti=" + m.group(1) : "";
+            }
+            return new URI("https", uri.getHost(), path, null, null).toString();
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    // ------------------------------------------------------------------ opening
+
+    /** The Stremio page of a title, where its sources are chosen. */
+    static String stremioLink(Cinemeta.Title t) {
+        if (!t.id.matches("tt\\d{5,12}")) return "";
+        return "stremio:///detail/" + (t.series() ? "series/" + t.id : "movie/" + t.id + "/" + t.id)
+                + "?autoPlay=false";
+    }
+
+    /**
+     * Opens a link in an app. Returns false when the app could not take it, so the caller can
+     * say so; the app itself is then started as a fallback.
+     */
+    static boolean open(Context c, String pkg, String link) {
+        try {
+            if (link != null && !link.isEmpty()) {
+                Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(pkg)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                // Netflix's TV app routes an outside link only with this source.
+                if (pkg.equals("com.netflix.ninja")) i.putExtra("source", "30");
+                if (i.resolveActivity(c.getPackageManager()) != null) {
+                    c.startActivity(i);
+                    return true;
+                }
+            }
+            Intent launch = c.getPackageManager().getLeanbackLaunchIntentForPackage(pkg);
+            if (launch == null) launch = c.getPackageManager().getLaunchIntentForPackage(pkg);
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                c.startActivity(launch);
+            }
+        } catch (Throwable ignored) { }
+        return false;
+    }
+}

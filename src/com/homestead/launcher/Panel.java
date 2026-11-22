@@ -22,7 +22,9 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
+import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -276,6 +278,51 @@ public class Panel {
         return n;
     }
 
+    /** What a text field hands back when the keyboard's action key is pressed. */
+    public interface Submit { void run(String text); }
+
+    /**
+     * A text field in the list. The keyboard's Search key hands its text to onSubmit. It is
+     * focusable like a row, so the D-pad moves in and out of it.
+     */
+    public EditText addInput(String hint, String initial, final Submit onSubmit) {
+        final EditText e = new EditText(ctx);
+        e.setSingleLine(true);
+        e.setHint(hint);
+        e.setText(initial == null ? "" : initial);
+        e.setTextColor(TEXT);
+        e.setHintTextColor(MUTE);
+        e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        e.setPadding(dp(18), dp(12), dp(18), dp(12));
+        e.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        e.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(12));
+        bg.setColor(0x26FFFFFF);
+        bg.setStroke(Math.max(1, dp(1)), 0x44FFFFFF);
+        e.setBackground(bg);
+        e.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            public boolean onEditorAction(TextView v, int action, android.view.KeyEvent ev) {
+                boolean go = action == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+                        || action == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                        || (ev != null && ev.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER);
+                if (go) onSubmit.run(v.getText().toString());
+                return go;
+            }
+        });
+        column.addView(e, lp(dp(2), dp(10)));
+        lastRow = null;
+        return e;
+    }
+
+    /** Focus the first row that is not a text field, such as the first search result. */
+    public void focusFirstRow() {
+        for (int i = 0; i < column.getChildCount(); i++) {
+            View v = column.getChildAt(i);
+            if (v.isFocusable() && !(v instanceof EditText)) { v.requestFocus(); return; }
+        }
+    }
+
     /** Explains every row of the current section that has no explanation of its own. */
     public void addSectionHelp(String text) {
         section.help = text;
@@ -345,7 +392,7 @@ public class Panel {
                 row.focused = has;
                 row.paint();
                 view.setTranslationZ(has ? dp(6) : 0f);
-                if (has) { focused = row; showHelp(row); }
+                if (has) { focused = row; showHelp(row); if (row.onFocus != null) row.onFocus.run(); }
             }
         });
         if (onSelect != null) {
@@ -599,6 +646,7 @@ public class Panel {
         private int valueColor = DEFAULT_VALUE;
         private boolean focused, isSwitch, status, lifted;
         private String help;
+        private Runnable onFocus;
 
         Row(Panel panel, View cell, TextView label, TextView value, TextView badge,
             Toggle toggle, TextView chevron, Section section) {
@@ -617,6 +665,12 @@ public class Panel {
             label.setText(s);
             if (panel.focused == this) panel.showHelp(this);
         }
+
+        /** Called each time the row gains focus, for filling in its explanation on demand. */
+        public Row setOnFocus(Runnable r) { onFocus = r; return this; }
+
+        /** Whether the row has focus right now. */
+        public boolean isFocused() { return focused; }
 
         /** The explanation shown while this row has focus. */
         public Row setHelp(String s) {
@@ -657,6 +711,24 @@ public class Panel {
             lp.rightMargin = panel.dp(14);
             ((LinearLayout) label.getParent()).addView(s, 0, lp);
             return this;
+        }
+
+        /**
+         * Room before the label for a small picture, such as a poster or an avatar, returned
+         * so the caller can fill it in when it is ready.
+         */
+        public ImageView setThumb(int widthDp, int heightDp) {
+            ImageView iv = new ImageView(panel.ctx);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            GradientDrawable ph = new GradientDrawable();
+            ph.setCornerRadius(panel.dp(6));
+            ph.setColor(0x33FFFFFF);
+            iv.setBackground(ph);
+            iv.setClipToOutline(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(panel.dp(widthDp), panel.dp(heightDp));
+            lp.rightMargin = panel.dp(14);
+            ((LinearLayout) label.getParent()).addView(iv, 0, lp);
+            return iv;
         }
 
         void paint() {

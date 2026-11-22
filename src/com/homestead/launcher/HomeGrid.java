@@ -620,6 +620,7 @@ public class HomeGrid implements SettingsPanel.Host {
      */
     private static boolean hideable(AppModel.Item it) {
         return it.type != AppModel.TYPE_SETTINGS && it.type != AppModel.TYPE_HEALTH
+                && it.type != AppModel.TYPE_DISCOVER
                 && it.type != AppModel.TYPE_RESTORE && it.type != AppModel.TYPE_SHORTCUT;
     }
 
@@ -1146,7 +1147,8 @@ public class HomeGrid implements SettingsPanel.Host {
                 liveTv = it;
             } else if (it.type == AppModel.TYPE_INPUT || it.type == AppModel.TYPE_LIVETV
                     || it.type == AppModel.TYPE_AMAZON_HOME
-                    || it.type == AppModel.TYPE_SETTINGS || it.type == AppModel.TYPE_HEALTH) {
+                    || it.type == AppModel.TYPE_SETTINGS || it.type == AppModel.TYPE_HEALTH
+                    || it.type == AppModel.TYPE_DISCOVER) {
                 inputs.add(it);
             } else if (it.banner != null && (it.tvApp || oneRow)) {
                 tv.add(it);
@@ -2042,7 +2044,8 @@ public class HomeGrid implements SettingsPanel.Host {
      * launcher is off (that one asks first): each opens a panel here instead of leaving.
      */
     private boolean opensPanel(AppModel.Item it) {
-        if (it.type == AppModel.TYPE_SETTINGS || it.type == AppModel.TYPE_HEALTH) return true;
+        if (it.type == AppModel.TYPE_SETTINGS || it.type == AppModel.TYPE_HEALTH
+                || it.type == AppModel.TYPE_DISCOVER) return true;
         if (it.type != AppModel.TYPE_SHORTCUT) return false;
         if (AppModel.SC_SETTINGS.equals(it.cls)) return true;
         return AppModel.SC_MORE.equals(it.cls) && !AppModel.amazonLauncherOn(ctx);
@@ -2358,6 +2361,11 @@ public class HomeGrid implements SettingsPanel.Host {
         if (it.type == AppModel.TYPE_HEALTH) {
             logOpen(it.label);
             showPanel(HealthPanel.build(ctx, panelHost));
+            return;
+        }
+        if (it.type == AppModel.TYPE_DISCOVER) {
+            logOpen(it.label);
+            showPanel(DiscoverPanel.build(ctx, panelHost));
             return;
         }
         if (it.type == AppModel.TYPE_RESTORE) {

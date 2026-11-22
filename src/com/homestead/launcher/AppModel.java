@@ -70,6 +70,8 @@ public final class AppModel {
      * scId its id in FireTvSettingsPanel.SCREENS (null for the top bar's own pills).
      */
     public static final int TYPE_SHORTCUT = 7;
+    /** The Discover page: search, where to watch, profiles and recommendations. */
+    public static final int TYPE_DISCOVER = 8;
 
     static final String LIVETV_PKG = "com.amazon.tv.livetv";
     static final String LIVETV_SVC = "com.amazon.tv.livetv.TuneService";
@@ -141,6 +143,7 @@ public final class AppModel {
             if (type == TYPE_AMAZON_HOME) return "amz";
             if (type == TYPE_SETTINGS) return "sys:settings";
             if (type == TYPE_HEALTH) return "sys:health";
+            if (type == TYPE_DISCOVER) return "sys:discover";
             return "app:" + pkg;
         }
     }
@@ -176,7 +179,7 @@ public final class AppModel {
                 if (restorePopupLive()) out.add(it);
                 continue;
             }
-            if (it.type == TYPE_SETTINGS || it.type == TYPE_HEALTH) {
+            if (it.type == TYPE_SETTINGS || it.type == TYPE_HEALTH || it.type == TYPE_DISCOVER) {
                 out.add(it);
                 continue;
             }
@@ -256,6 +259,12 @@ public final class AppModel {
         d = fire ? fireOsIcon(c, AMAZON_SETTINGS, "icon_device_margo") : null;
         health.icon = toBitmap(c, d != null ? d : drawable(c, android.R.drawable.ic_menu_info_details), ICON_PX, ICON_PX, false);
         ITEMS.add(health);
+
+        Item discover = new Item();
+        discover.type = TYPE_DISCOVER;
+        discover.label = c.getString(R.string.dc_title);
+        discover.icon = toBitmap(c, drawable(c, R.drawable.ic_app_discover), ICON_PX, ICON_PX, false);
+        ITEMS.add(discover);
         d = null;
         // Wide tiles for the non-TV apps: asked for, or needed for the one row they then share
         // with the TV apps' banners.
@@ -929,7 +938,7 @@ public final class AppModel {
                 if (t == TYPE_RESTORE) return -1;
                 if (t == TYPE_LIVETV) return 0;
                 if (t == TYPE_INPUT) return 1;
-                if (t == TYPE_AMAZON_HOME || t == TYPE_SETTINGS || t == TYPE_HEALTH
+                if (t == TYPE_AMAZON_HOME || t == TYPE_SETTINGS || t == TYPE_HEALTH || t == TYPE_DISCOVER
                         || t == TYPE_SHORTCUT) return 2;
                 return 3;
             }

@@ -40,7 +40,7 @@ import java.util.Set;
 final class Backup {
 
     private static final String TAG = "Homestead";
-    private static final String[] FILES = { "settings", "launchtimes", "bing_wallpaper" };
+    private static final String[] FILES = { "settings", "launchtimes", "bing_wallpaper", "taste" };
     /** Short-lived state that should not outlive the install it belongs to. */
     private static final String[] SKIP = { "update_started_at" };
 
@@ -161,6 +161,7 @@ final class Backup {
                 }
                 ed.commit();
             }
+            Taste.reload();
             Log.i(TAG, "settings restored from backup");
             return true;
         } catch (Throwable t) {

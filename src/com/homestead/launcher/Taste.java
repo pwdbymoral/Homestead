@@ -1,0 +1,252 @@
+/*
+ * Homestead - a replacement home screen for Fire TV.
+ * Copyright (C) 2026 Homestead contributors
+ *
+ * This program is free software: you can redistribute it and/or modify it under the terms
+ * of the GNU General Public License as published by the Free Software Foundation, either
+ * version 3 of the License, or (at your option) any later version. It is distributed in
+ * the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General
+ * Public License for more details. You should have received a copy of the GNU General
+ * Public License along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+package com.homestead.launcher;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+
+/**
+ * Who is watching and what each person likes. Two profiles, Vini and Lena, and "Juntos" (both),
+ * which only ever reads. A rating is Loved it, Liked it or Not for me; what a person likes is
+ * worked out from the genres of what they rated, and candidates are ordered by it.
+ *
+ * Everything is a few kilobytes of JSON in the "taste" preference file, which Backup saves
+ * with the rest. Nothing leaves the TV.
+ *
+ * The idea (per-person ratings, a taste per genre, and a "together" view that avoids what
+ * either dislikes) follows Pixel-TV's ViewerProfiles (MIT); the scoring here is simpler.
+ */
+final class Taste {
+
+    static final String VINI = "vini", LENA = "lena", BOTH = "juntos";
+    static final String[] IDS = { VINI, LENA, BOTH };
+    static final int LOVE = 3, LIKE = 2, NO = 1;
+
+    private static final String FILE = "taste", K_PROFILE = "profile", K_DATA = "data";
+    private static final String[] DEFAULT_GENRES = { "Drama", "Comedy", "Action", "Thriller", "Sci-Fi", "Animation" };
+
+    private Taste() { }
+
+    static final class Vote {
+        String id, name, type, year;
+        String[] genres;
+        int rating;
+        long at;
+    }
+
+    private static JSONObject data;
+
+    private static SharedPreferences sp(Context c) {
+        return c.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+    }
+
+    private static synchronized JSONObject root(Context c) {
+        if (data == null) {
+            try { data = new JSONObject(sp(c).getString(K_DATA, "{}")); }
+            catch (Exception e) { data = new JSONObject(); }
+        }
+        return data;
+    }
+
+    private static JSONObject of(Context c, String profile) {
+        JSONObject r = root(c);
+        JSONObject p = r.optJSONObject(profile);
+        if (p == null) {
+            p = new JSONObject();
+            try { r.put(profile, p); } catch (Exception ignored) { }
+        }
+        return p;
+    }
+
+    private static void save(Context c) {
+        sp(c).edit().putString(K_DATA, root(c).toString()).commit();
+    }
+
+    /** Forget what was read, so a restore from backup is picked up. */
+    static synchronized void reload() { data = null; }
+
+    // ------------------------------------------------------------------ who
+
+    static synchronized String selected(Context c) {
+        String id = sp(c).getString(K_PROFILE, VINI);
+        for (String s : IDS) if (s.equals(id)) return id;
+        return VINI;
+    }
+
+    static synchronized void select(Context c, String id) {
+        sp(c).edit().putString(K_PROFILE, id).commit();
+    }
+
+    static String next(String id) {
+        for (int i = 0; i < IDS.length; i++) if (IDS[i].equals(id)) return IDS[(i + 1) % IDS.length];
+        return VINI;
+    }
+
+    // ------------------------------------------------------------------ ratings
+
+    /** A rating (LOVE, LIKE, NO) or 0. For "Juntos", a rating only when both agree. */
+    static synchronized int vote(Context c, String profile, String imdb) {
+        if (profile.equals(BOTH)) {
+            int a = vote(c, VINI, imdb), b = vote(c, LENA, imdb);
+            return a == b ? a : 0;
+        }
+        JSONObject v = of(c, profile).optJSONObject(imdb);
+        return v == null ? 0 : v.optInt("r", 0);
+    }
+
+    /** Rates a title for a person ("Juntos" rates for both); 0 removes the rating. */
+    static synchronized void rate(Context c, String profile, Cinemeta.Title t, int rating) {
+        if (profile.equals(BOTH)) {
+            rate(c, VINI, t, rating);
+            rate(c, LENA, t, rating);
+            return;
+        }
+        JSONObject p = of(c, profile);
+        try {
+            if (rating == 0) {
+                p.remove(t.id);
+            } else {
+                StringBuilder g = new StringBuilder();
+                for (String s : t.genres) g.append(g.length() == 0 ? "" : "|").append(s);
+                p.put(t.id, new JSONObject().put("n", t.name).put("t", t.type).put("y", t.year)
+                        .put("g", g.toString()).put("r", rating).put("at", System.currentTimeMillis()));
+            }
+        } catch (Exception ignored) { }
+        save(c);
+    }
+
+    /** Everything a person rated, newest first. */
+    static synchronized List<Vote> votes(Context c, String profile) {
+        List<Vote> out = new ArrayList<Vote>();
+        JSONObject p = of(c, profile);
+        Iterator<String> it = p.keys();
+        while (it.hasNext()) {
+            String id = it.next();
+            JSONObject o = p.optJSONObject(id);
+            if (o == null) continue;
+            Vote v = new Vote();
+            v.id = id;
+            v.name = o.optString("n");
+            v.type = o.optString("t", "movie");
+            v.year = o.optString("y");
+            String g = o.optString("g");
+            v.genres = g.isEmpty() ? new String[0] : g.split("\\|");
+            v.rating = o.optInt("r");
+            v.at = o.optLong("at");
+            out.add(v);
+        }
+        Collections.sort(out, new Comparator<Vote>() {
+            public int compare(Vote a, Vote b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; }
+        });
+        return out;
+    }
+
+    // ------------------------------------------------------------------ taste
+
+    private static double weight(int r) { return r == LOVE ? 1.0 : r == LIKE ? 0.5 : -1.0; }
+
+    /** Per genre: the sum of what was rated, held back by how few ratings there are. */
+    private static Map<String, Double> genreScores(Context c, String profile) {
+        Map<String, double[]> acc = new HashMap<String, double[]>();
+        for (Vote v : votes(c, profile)) {
+            for (String g : v.genres) {
+                double[] a = acc.get(g);
+                if (a == null) { a = new double[2]; acc.put(g, a); }
+                a[0] += weight(v.rating);
+                a[1] += 1;
+            }
+        }
+        Map<String, Double> out = new HashMap<String, Double>();
+        for (Map.Entry<String, double[]> e : acc.entrySet()) out.put(e.getKey(), e.getValue()[0] / (e.getValue()[1] + 2));
+        return out;
+    }
+
+    private static double score(Cinemeta.Title t, Map<String, Double> genres) {
+        double sum = 0;
+        int n = 0;
+        for (String g : t.genres) {
+            Double s = genres.get(g);
+            if (s != null) { sum += s; n++; }
+        }
+        double base = n == 0 ? 0 : sum / n;
+        double imdb = t.rating <= 0 ? 0 : Math.max(-1, Math.min(1, (t.rating - 6.5) / 3.5));
+        return base + 0.15 * imdb;
+    }
+
+    /** The genres to draw candidates from: the ones liked most, filled up with the usual ones. */
+    static synchronized List<String> topGenres(Context c, String profile, int n) {
+        List<String> out = new ArrayList<String>();
+        final Map<String, Double> scores = new HashMap<String, Double>();
+        if (profile.equals(BOTH)) {
+            Map<String, Double> a = genreScores(c, VINI), b = genreScores(c, LENA);
+            for (String g : a.keySet()) if (b.containsKey(g)) scores.put(g, Math.min(a.get(g), b.get(g)));
+        } else {
+            scores.putAll(genreScores(c, profile));
+        }
+        List<String> liked = new ArrayList<String>();
+        for (Map.Entry<String, Double> e : scores.entrySet()) if (e.getValue() > 0) liked.add(e.getKey());
+        Collections.sort(liked, new Comparator<String>() {
+            public int compare(String a, String b) { return Double.compare(scores.get(b), scores.get(a)); }
+        });
+        for (String g : liked) if (out.size() < n) out.add(g);
+        for (String g : DEFAULT_GENRES) if (out.size() < n && !out.contains(g)) out.add(g);
+        return out;
+    }
+
+    /**
+     * Orders candidates for a profile, leaving out what was already rated. "Juntos" takes the
+     * mean of both tastes pulled toward the lower one, so nothing either of them would
+     * dislike comes first. Ties are broken with a daily shuffle, so the list does not stay put.
+     */
+    static synchronized List<Cinemeta.Title> rank(Context c, String profile, List<Cinemeta.Title> pool) {
+        final Map<String, Double> a, b;
+        if (profile.equals(BOTH)) { a = genreScores(c, VINI); b = genreScores(c, LENA); }
+        else { a = genreScores(c, profile); b = null; }
+        final Random rnd = new Random((System.currentTimeMillis() / 86400000L) * 31 + profile.hashCode());
+        final Map<String, Double> scored = new HashMap<String, Double>();
+        List<Cinemeta.Title> out = new ArrayList<Cinemeta.Title>();
+        for (Cinemeta.Title t : pool) {
+            if (scored.containsKey(t.id)) continue;
+            boolean rated = profile.equals(BOTH)
+                    ? vote(c, VINI, t.id) != 0 || vote(c, LENA, t.id) != 0
+                    : vote(c, profile, t.id) != 0;
+            if (rated) continue;
+            double s;
+            if (b == null) {
+                s = score(t, a);
+            } else {
+                double sa = score(t, a), sb = score(t, b);
+                s = 0.5 * ((sa + sb) / 2) + 0.5 * Math.min(sa, sb);
+            }
+            scored.put(t.id, s + (rnd.nextDouble() - 0.5) * 0.08);
+            out.add(t);
+        }
+        Collections.sort(out, new Comparator<Cinemeta.Title>() {
+            public int compare(Cinemeta.Title x, Cinemeta.Title y) {
+                return Double.compare(scored.get(y.id), scored.get(x.id));
+            }
+        });
+        return out;
+    }
+}

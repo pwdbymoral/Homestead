@@ -36,7 +36,8 @@ public final class MakeAppIcons {
         ImageIO.write(profile(), "png", new File(out, "ic_app_profile.png"));
         ImageIO.write(trace(), "png", new File(out, "ic_app_trace.png"));
         ImageIO.write(status(), "png", new File(out, "ic_app_ssm.png"));
-        System.out.println("wrote ic_app_wsiw.png, ic_app_profile.png, ic_app_trace.png and ic_app_ssm.png to " + out);
+        ImageIO.write(discover(), "png", new File(out, "ic_app_discover.png"));
+        System.out.println("wrote ic_app_wsiw.png, ic_app_profile.png, ic_app_trace.png, ic_app_ssm.png and ic_app_discover.png to " + out);
     }
 
     private static Graphics2D g(BufferedImage img) {
@@ -161,6 +162,25 @@ public final class MakeAppIcons {
         c.lineTo(236, 428);
         c.lineTo(314, 350);
         g.draw(c);
+        g.dispose();
+        return img;
+    }
+
+    /** The Discover tile: a magnifier with a play button in its lens. */
+    private static BufferedImage discover() {
+        BufferedImage img = new BufferedImage(S, S, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = g(img);
+        plate(g, new Color(0xE0457B), new Color(0xFF9A5C));
+        g.setColor(Color.WHITE);
+        g.setStroke(new BasicStroke(28, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.draw(new Ellipse2D.Float(120, 112, 214, 214));
+        g.draw(new Line2D.Float(312, 306, 398, 392));
+        Path2D p = new Path2D.Float();
+        p.moveTo(197, 166);
+        p.lineTo(197, 272);
+        p.lineTo(285, 219);
+        p.closePath();
+        g.fill(p);
         g.dispose();
         return img;
     }

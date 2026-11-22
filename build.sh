@@ -55,6 +55,7 @@ mkdir -p classes dex res/drawable-nodpi
 echo "==> artwork"
 java tools/MakeArt.java res/drawable-nodpi >/dev/null
 java tools/MakeAppIcons.java res/drawable-nodpi >/dev/null
+java tools/MakeAvatars.java res/drawable-nodpi >/dev/null
 java tools/MakeLandscapes.java assets >/dev/null
 
 echo "==> aapt2 compile"
