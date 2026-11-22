@@ -74,6 +74,8 @@ public class Panel {
 
     /** The row a following addNote() explains; cleared by anything else added to the list. */
     private Row lastRow;
+    /** The first button of the last icon bar, which the row after it must lead up to. */
+    private View barFirst;
     private Section section = new Section();
     private Row focused;
     private boolean firstHeader = true;
@@ -394,9 +396,25 @@ public class Panel {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lp.leftMargin = dp(3);
         lp.rightMargin = dp(3);
+        // Left to the focus finder, Down from a wide row lands on whichever button is nearest
+        // its middle. It should land on the first, the leftmost, and Up from the row below too.
+        cell.setId(View.generateViewId());
+        if (bar.getChildCount() == 0) {
+            for (int i = column.indexOfChild(bar) - 1; i >= 0; i--) {
+                View before = column.getChildAt(i);
+                if (before.isFocusable()) { before.setNextFocusDownId(cell.getId()); break; }
+            }
+            barFirst = cell;
+        }
         bar.addView(cell, lp);
         b.paint();
         return b;
+    }
+
+    /** A view of the caller's own in the list, not focusable: a skeleton, say. */
+    public void addCustom(View v, int topDp, int bottomDp) {
+        column.addView(v, lp(dp(topDp), dp(bottomDp)));
+        lastRow = null;
     }
 
     /** Focus the first row that is not a text field, such as the first search result. */
@@ -471,6 +489,7 @@ public class Panel {
 
         final Row row = new Row(this, cell, l, v, badge, sw, chev, section);
         cell.row = row;
+        if (barFirst != null) { cell.setNextFocusUpId(barFirst.getId()); barFirst = null; }
         cell.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             public void onFocusChange(View view, boolean has) {
                 row.focused = has;

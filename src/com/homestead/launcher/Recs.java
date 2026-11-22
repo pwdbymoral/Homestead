@@ -77,6 +77,11 @@ final class Recs {
         return new File(c.getCacheDir(), "recs-" + id + ".jpg");
     }
 
+    /** Notes the title behind a tile drawn elsewhere (the lists), for when it is selected. */
+    static synchronized void remember(Cinemeta.Title t) {
+        SHOWN.put(t.id, t);
+    }
+
     /** The title behind a drawn tile. */
     static synchronized Cinemeta.Title title(String id) {
         return SHOWN.get(id);
@@ -103,7 +108,10 @@ final class Recs {
             JSONObject o = a.optJSONObject(i);
             if (o == null) continue;
             String id = o.optString("i");
-            if (rated(c, profile, id)) continue;
+            boolean again = o.optInt("w", 0) == 1;
+            // A rewatch pick is a rated title, kept only while it is still one worth rewatching.
+            if (again ? !stillWorth(c, profile, id) : rated(c, profile, id)) continue;
+            if (Taste.isLater(c, profile, id)) continue;
             File img = image(c, id);
             if (!img.isFile()) continue;
             Cinemeta.Title t = new Cinemeta.Title();
@@ -118,7 +126,7 @@ final class Recs {
                 for (int j = 0; j < g.length(); j++) t.genres[j] = g.optString(j);
             }
             String shown = o.optString("n", t.name);
-            Bitmap tile = compose(c, img, shown, w, h);
+            Bitmap tile = compose(c, img, shown, w, h, again ? c.getString(R.string.dc_rewatch_badge) : null);
             if (tile == null) continue;
             AppModel.Item it = new AppModel.Item();
             it.type = AppModel.TYPE_TITLE;
@@ -158,9 +166,14 @@ final class Recs {
     }
 
     /** A backdrop cropped to the tile, rounded, with the title over a fade at its foot. */
-    private static Bitmap compose(Context c, File img, String title, int w, int h) {
+    private static Bitmap compose(Context c, File img, String title, int w, int h, String badge) {
         Bitmap src = decode(img, w);
-        return src == null ? null : composeFrom(c, src, title, w, h);
+        return src == null ? null : composeFrom(c, src, title, w, h, badge);
+    }
+
+    private static boolean stillWorth(Context c, String profile, String id) {
+        for (Taste.Vote v : Taste.rewatch(c, profile)) if (v.id.equals(id)) return true;
+        return false;
     }
 
     /** A backdrop file decoded at about the width asked for. */
@@ -181,6 +194,18 @@ final class Recs {
 
     /** Draws the tile from a backdrop already decoded; the backdrop is recycled. */
     static Bitmap composeFrom(Context c, Bitmap src, String title, int w, int h) {
+        return composeFrom(c, src, title, w, h, null);
+    }
+
+    /** A tile with no picture yet: the title on a dark colour. */
+    static Bitmap plainTile(Context c, String title, int w, int h) {
+        Bitmap solid = Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888);
+        solid.eraseColor(0xFF26344F);
+        return composeFrom(c, solid, title, w, h, null);
+    }
+
+    /** As above, with a small label in the top left corner (Rewatch), when badge is not null. */
+    static Bitmap composeFrom(Context c, Bitmap src, String title, int w, int h, String badge) {
         try {
             Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             Canvas cv = new Canvas(out);
@@ -206,6 +231,17 @@ final class Recs {
             cv.translate(pad, h - pad * 0.7f - lay.getHeight());
             lay.draw(cv);
             cv.restore();
+            if (badge != null) {
+                TextPaint bp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+                bp.setColor(0xFF2A1F00);
+                bp.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                bp.setTextSize(h * 0.085f);
+                float bw = bp.measureText(badge) + pad * 1.4f, bh = h * 0.085f + pad * 0.9f;
+                Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+                bg.setColor(0xFFE0C070);
+                cv.drawRoundRect(new RectF(pad, pad, pad + bw, pad + bh), bh / 2f, bh / 2f, bg);
+                cv.drawText(badge, pad + pad * 0.7f, pad + bh / 2f + h * 0.085f * 0.35f, bp);
+            }
             src.recycle();
             return out;
         } catch (Throwable t) {
@@ -215,7 +251,13 @@ final class Recs {
 
     /** The tile at the end of the row: a dark card saying "see more", with an arrow. */
     static AppModel.Item moreTile(Context c, int w, int h) {
+        return moreTile(c, w, h, "discover");
+    }
+
+    /** The same tile for one of the lists: what it opens is in cls. */
+    static AppModel.Item moreTile(Context c, int w, int h, String mode) {
         AppModel.Item it = new AppModel.Item();
+        it.cls = mode;
         it.type = AppModel.TYPE_MORE;
         it.label = c.getString(R.string.dc_more_tile);
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
@@ -291,6 +333,18 @@ final class Recs {
         if (pool.isEmpty()) return false;
         List<Cinemeta.Title> ranked = DiscoverPanel.alternate(Taste.rank(c, profile, pool));
         if (ranked.size() > KEEP) ranked = new ArrayList<Cinemeta.Title>(ranked.subList(0, KEEP));
+        // A title loved at least six months ago comes back as a pick, marked, in third place.
+        final Set<String> again = new HashSet<String>();
+        List<Taste.Vote> due = Taste.rewatchDue(c, profile, 180L * 24L * 3600L * 1000L);
+        if (!due.isEmpty()) {
+            Cinemeta.Title t = Lists.toTitle(due.get(0));
+            boolean there = false;
+            for (Cinemeta.Title x : ranked) if (x.id.equals(t.id)) there = true;
+            if (!there) {
+                ranked.add(Math.min(2, ranked.size()), t);
+                again.add(t.id);
+            }
+        }
 
         // The Portuguese title of each and its backdrop, four at a time.
         final Map<String, String> names = new HashMap<String, String>();
@@ -326,7 +380,8 @@ final class Recs {
             String pt;
             synchronized (names) { pt = names.get(t.id); }
             a.put(new JSONObject().put("i", t.id).put("e", t.name).put("n", pt == null ? t.name : pt)
-                    .put("t", t.type).put("y", t.year).put("r", (double) t.rating).put("g", g));
+                    .put("t", t.type).put("y", t.year).put("r", (double) t.rating).put("g", g)
+                    .put("w", again.contains(t.id) ? 1 : 0));
             keep.add(t.id);
         }
         if (a.length() == 0) return false;

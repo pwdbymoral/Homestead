@@ -33,6 +33,12 @@ public final class SettingsPanel {
         void showRow(String row);
         void showPanel(View v);
         void closePanel();
+        /**
+         * Swaps the page on top for another without going back to the one below, which keeps
+         * where that one had its focus: a close followed by a show lost it, since the one below
+         * has not taken its focus back by the time the new page is shown.
+         */
+        void replacePanel(View v);
         /** Put the focus where a Home press puts it, once no page is open. */
         void focusStart();
     }

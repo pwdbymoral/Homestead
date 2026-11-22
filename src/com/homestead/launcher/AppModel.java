@@ -153,7 +153,7 @@ public final class AppModel {
             if (type == TYPE_HEALTH) return "sys:health";
             if (type == TYPE_DISCOVER) return "sys:discover";
             if (type == TYPE_TITLE) return "tt:" + pkg;
-            if (type == TYPE_MORE) return "sys:more";
+            if (type == TYPE_MORE) return "sys:more:" + cls;
             return "app:" + pkg;
         }
     }

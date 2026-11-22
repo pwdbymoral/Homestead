@@ -861,6 +861,32 @@ public class HomeGrid implements SettingsPanel.Host {
         v.post(new Runnable() { public void run() { v.requestFocus(); } });
     }
 
+    /**
+     * Puts a page in place of the one on top. What the page below recorded as its focus is left
+     * as it was, so closing the new page lands on the same row or card as before.
+     */
+    public void replacePanel(final View v) {
+        if (panels.size() < 2) {
+            // Only the grid is below, and it keeps its own focus.
+            closePanel();
+            showPanel(v);
+            return;
+        }
+        View top = panels.remove(panels.size() - 1);
+        panelFocus.remove(panelFocus.size() - 1);
+        root.removeView(top);
+        // The same background showPanel gives a full page, or it would stay the page's own navy.
+        if (Panel.HOME_BG_TAG.equals(v.getTag())) {
+            Drawable bg = homeBackdrop();
+            if (bg != null) v.setBackground(bg);
+        }
+        root.addView(v, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        panels.add(v);
+        panelFocus.add(null);
+        v.post(new Runnable() { public void run() { v.requestFocus(); } });
+    }
+
     public void closePanel() {
         if (panels.isEmpty()) return;
         View top = panels.remove(panels.size() - 1);
@@ -947,6 +973,7 @@ public class HomeGrid implements SettingsPanel.Host {
         public void showRow(String row) { grid.showRow(row); }
         public void showPanel(View v) { grid.showPanel(v); }
         public void closePanel() { grid.closePanel(); }
+        public void replacePanel(View v) { grid.replacePanel(v); }
         public void focusStart() { grid.focusStart(); }
     }
 
@@ -1300,16 +1327,44 @@ public class HomeGrid implements SettingsPanel.Host {
         items.add(Recs.moreTile(ctx, AppModel.cellW(ctx), AppModel.cellH(ctx)));
         rowHeaders.put("recs", addHeader(ctx.getString(R.string.dc_recs, DiscoverPanel.name(ctx, prof)), false));
         if (none) {
-            TextView msg = new TextView(ctx);
-            msg.setText(ctx.getString(R.string.dc_recs_loading));
-            msg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-            msg.setAlpha(0.7f);
-            paintText(msg);
-            column.addView(msg, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            // Until the cache is there: grey cards where the picks will be, and the see-more tile.
+            int w = AppModel.cellW(ctx), h = AppModel.cellH(ctx), n = Math.max(1, AppModel.columns(ctx) - 1);
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setClipChildren(false);
+            for (int i = 0; i < n; i++) {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, h);
+                if (i > 0) lp.leftMargin = dp(GAP_DP);
+                row.addView(Skeleton.card(ctx, w, h), lp);
+            }
+            View more = buildTile(items.get(items.size() - 1));
+            stopAt(more, true, true);
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(w, h);
+            mlp.leftMargin = dp(GAP_DP);
+            row.addView(more, mlp);
+            column.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        } else {
+            addTileGrid(items);
         }
-        addTileGrid(items);
         // Air before the grid of apps under it, which has no heading of its own to give it.
+        column.addView(new View(ctx), new LinearLayout.LayoutParams(1, dp(GAP_DP * 3)));
+        addList(Lists.LATER, R.string.dc_later_row);
+        addList(Lists.REWATCH, R.string.dc_rewatch_row);
+    }
+
+    /** A row for one of the lists (watch later, rewatch), left out while the list is empty. */
+    private void addList(String kind, int titleRes) {
+        final String prof = Taste.selected(ctx);
+        int w = AppModel.cellW(ctx), h = AppModel.cellH(ctx);
+        List<AppModel.Item> items = Lists.items(ctx, kind, prof, w, h, Math.max(1, AppModel.columns(ctx) - 1),
+                new Runnable() {
+                    public void run() { if (panels.isEmpty() && Taste.selected(ctx).equals(prof)) rebuild(); }
+                });
+        if (items.isEmpty()) return;
+        items.add(Recs.moreTile(ctx, w, h, kind));
+        rowHeaders.put(kind, addHeader(ctx.getString(titleRes), false));
+        addTileGrid(items);
         column.addView(new View(ctx), new LinearLayout.LayoutParams(1, dp(GAP_DP * 3)));
     }
 
@@ -2462,7 +2517,7 @@ public class HomeGrid implements SettingsPanel.Host {
             return;
         }
         if (it.type == AppModel.TYPE_MORE) {
-            ExplorePanel.open(ctx, panelHost, true);
+            ExplorePanel.open(ctx, panelHost, it.cls == null ? "discover" : it.cls);
             return;
         }
         if (it.type == AppModel.TYPE_SHORTCUT && AppModel.SC_EXPLORE.equals(it.cls)) {

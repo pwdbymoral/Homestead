@@ -136,6 +136,31 @@ final class Explore {
             if (seriesOnly && (kind.equals(ANIMATION) || kind.equals(DOCS) || kind.equals(MOVIES))) done = true;
         }
 
+        private List<Cinemeta.Title> local;
+
+        /** A pager over one of the person's own lists (Lists.LATER or Lists.REWATCH), filtered the same way. */
+        Pager(Context c, String list, String kind, String genre, String profile) {
+            this(c, kind, genre, profile, false);
+            sources.clear();
+            local = new ArrayList<Cinemeta.Title>();
+            for (Taste.Vote v : Lists.source(c, list, profile)) {
+                Cinemeta.Title t = Lists.toTitle(v);
+                boolean ok = true;
+                if (kind.equals(MOVIES)) ok = !t.series();
+                else if (kind.equals(SERIES)) ok = t.series();
+                else if (kind.equals(ANIMATION)) ok = has(t, "Animation");
+                else if (kind.equals(DOCS)) ok = has(t, "Documentary");
+                if (ok && !genre.isEmpty()) ok = has(t, genre);
+                if (ok) local.add(t);
+            }
+            done = false;
+        }
+
+        private boolean has(Cinemeta.Title t, String g) {
+            for (String x : t.genres) if (x.equals(g)) return true;
+            return false;
+        }
+
         private final List<Cinemeta.Title> queue = new ArrayList<Cinemeta.Title>();
         private static final int BATCH = 20;
 
@@ -165,6 +190,12 @@ final class Explore {
 
         /** The next twenty titles or fewer; empty once everything is used up. Throws if the first read fails. */
         List<Cinemeta.Title> next() throws IOException {
+            if (local != null) {
+                List<Cinemeta.Title> all = local;
+                local = new ArrayList<Cinemeta.Title>();
+                done = true;
+                return all;
+            }
             IOException failure = null;
             boolean any = false;
             for (int round = 0; round < 4 && queue.size() < BATCH && !sourcesEnded(); round++) {

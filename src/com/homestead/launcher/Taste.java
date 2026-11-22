@@ -41,7 +41,8 @@ final class Taste {
 
     static final String VINI = "vini", LENA = "lena", BOTH = "juntos";
     static final String[] IDS = { VINI, LENA, BOTH };
-    static final int LOVE = 3, LIKE = 2, NO = 1;
+    /** WATCHED is a title seen but not judged: it leaves the picks and counts for no taste. */
+    static final int LOVE = 3, LIKE = 2, NO = 1, WATCHED = 4;
 
     private static final String FILE = "taste", K_PROFILE = "profile", K_DATA = "data";
     private static final String[] DEFAULT_GENRES = { "Drama", "Comedy", "Action", "Thriller", "Sci-Fi", "Animation" };
@@ -56,6 +57,7 @@ final class Taste {
     }
 
     private static JSONObject data;
+    private static JSONObject laterData;
     private static boolean changed;
 
     /** Whether a rating changed since last asked, so the home screen can redraw its row. */
@@ -92,7 +94,7 @@ final class Taste {
     }
 
     /** Forget what was read, so a restore from backup is picked up. */
-    static synchronized void reload() { data = null; }
+    static synchronized void reload() { data = null; laterData = null; }
 
     // ------------------------------------------------------------------ who
 
@@ -128,8 +130,10 @@ final class Taste {
         if (profile.equals(BOTH)) {
             rate(c, VINI, t, rating);
             rate(c, LENA, t, rating);
+            if (rating != 0) removeLater(c, BOTH, t.id);
             return;
         }
+        if (rating != 0) removeLater(c, profile, t.id);
         JSONObject p = of(c, profile);
         try {
             if (rating == 0) {
@@ -145,10 +149,115 @@ final class Taste {
         save(c);
     }
 
+    // ------------------------------------------------------------------ watch later
+
+    private static final String K_LATER = "later";
+
+    private static synchronized JSONObject laterRoot(Context c) {
+        if (laterData == null) {
+            try { laterData = new JSONObject(sp(c).getString(K_LATER, "{}")); }
+            catch (Exception e) { laterData = new JSONObject(); }
+        }
+        return laterData;
+    }
+
+    private static JSONObject laterOf(Context c, String profile) {
+        JSONObject r = laterRoot(c);
+        JSONObject p = r.optJSONObject(profile);
+        if (p == null) {
+            p = new JSONObject();
+            try { r.put(profile, p); } catch (Exception ignored) { }
+        }
+        return p;
+    }
+
+    private static void saveLater(Context c) {
+        sp(c).edit().putString(K_LATER, laterRoot(c).toString()).commit();
+    }
+
+    /** Whether a title is on a profile's watch-later list ("Juntos" has a list of its own). */
+    static synchronized boolean isLater(Context c, String profile, String id) {
+        return laterOf(c, profile).has(id);
+    }
+
+    /** Puts a title on a profile's watch-later list, or takes it off. */
+    static synchronized void setLater(Context c, String profile, Cinemeta.Title t, boolean on) {
+        JSONObject p = laterOf(c, profile);
+        try {
+            if (!on) {
+                p.remove(t.id);
+            } else if (!p.has(t.id)) {
+                StringBuilder g = new StringBuilder();
+                for (String s : t.genres) g.append(g.length() == 0 ? "" : "|").append(s);
+                p.put(t.id, new JSONObject().put("n", t.name).put("t", t.type).put("y", t.year)
+                        .put("g", g.toString()).put("at", System.currentTimeMillis()));
+            }
+        } catch (Exception ignored) { }
+        changed = true;
+        saveLater(c);
+    }
+
+    private static void removeLater(Context c, String profile, String id) {
+        JSONObject p = laterOf(c, profile);
+        if (p.has(id)) {
+            p.remove(id);
+            changed = true;
+            saveLater(c);
+        }
+    }
+
+    /** What a profile marked to watch later, newest first. */
+    static synchronized List<Vote> later(Context c, String profile) {
+        return readVotes(laterOf(c, profile), false);
+    }
+
+    // ------------------------------------------------------------------ rewatching
+
+    private static boolean liked(Vote v) { return v.rating == LOVE || v.rating == LIKE; }
+
+    /**
+     * What a profile loved or liked, to watch again: loved first, and the longest ago first.
+     * For "Juntos", only what both of them loved or liked, as rated by the lower of the two.
+     */
+    static synchronized List<Vote> rewatch(Context c, String profile) {
+        List<Vote> out = new ArrayList<Vote>();
+        if (profile.equals(BOTH)) {
+            Map<String, Vote> lena = new HashMap<String, Vote>();
+            for (Vote v : votes(c, LENA)) if (liked(v)) lena.put(v.id, v);
+            for (Vote v : votes(c, VINI)) {
+                Vote l = lena.get(v.id);
+                if (!liked(v) || l == null) continue;
+                v.rating = Math.min(v.rating, l.rating);
+                v.at = Math.max(v.at, l.at);
+                out.add(v);
+            }
+        } else {
+            for (Vote v : votes(c, profile)) if (liked(v)) out.add(v);
+        }
+        Collections.sort(out, new Comparator<Vote>() {
+            public int compare(Vote a, Vote b) {
+                if (a.rating != b.rating) return a.rating > b.rating ? -1 : 1;
+                return a.at < b.at ? -1 : a.at > b.at ? 1 : 0;
+            }
+        });
+        return out;
+    }
+
+    /** What was loved at least minAgeMs ago, the longest ago first: worth suggesting again. */
+    static synchronized List<Vote> rewatchDue(Context c, String profile, long minAgeMs) {
+        long now = System.currentTimeMillis();
+        List<Vote> out = new ArrayList<Vote>();
+        for (Vote v : rewatch(c, profile)) if (v.rating == LOVE && now - v.at >= minAgeMs) out.add(v);
+        return out;
+    }
+
     /** Everything a person rated, newest first. */
     static synchronized List<Vote> votes(Context c, String profile) {
+        return readVotes(of(c, profile), true);
+    }
+
+    private static List<Vote> readVotes(JSONObject p, boolean rated) {
         List<Vote> out = new ArrayList<Vote>();
-        JSONObject p = of(c, profile);
         Iterator<String> it = p.keys();
         while (it.hasNext()) {
             String id = it.next();
@@ -161,7 +270,7 @@ final class Taste {
             v.year = o.optString("y");
             String g = o.optString("g");
             v.genres = g.isEmpty() ? new String[0] : g.split("\\|");
-            v.rating = o.optInt("r");
+            v.rating = rated ? o.optInt("r") : 0;
             v.at = o.optLong("at");
             out.add(v);
         }
@@ -173,12 +282,13 @@ final class Taste {
 
     // ------------------------------------------------------------------ taste
 
-    private static double weight(int r) { return r == LOVE ? 1.0 : r == LIKE ? 0.5 : -1.0; }
+    private static double weight(int r) { return r == LOVE ? 1.0 : r == LIKE ? 0.5 : r == WATCHED ? 0.0 : -1.0; }
 
     /** Per genre: the sum of what was rated, held back by how few ratings there are. */
     private static Map<String, Double> genreScores(Context c, String profile) {
         Map<String, double[]> acc = new HashMap<String, double[]>();
         for (Vote v : votes(c, profile)) {
+            if (v.rating == WATCHED) continue;
             for (String g : v.genres) {
                 double[] a = acc.get(g);
                 if (a == null) { a = new double[2]; acc.put(g, a); }

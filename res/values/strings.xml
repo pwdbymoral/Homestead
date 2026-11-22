@@ -878,4 +878,13 @@
   <string name="dc_tmdb_on">TMDB: on. It gives the Portuguese titles and synopses and stands in if JustWatch fails.</string>
   <string name="dc_tmdb_off">TMDB: off. To turn it on, save a free TMDB key in /sdcard/Homestead/tmdb-key.txt.</string>
   <string name="dc_credits">Catalogue by Cinemeta (Stremio) and where to watch by JustWatch. This product uses the TMDB API but is not endorsed or certified by TMDB.</string>
+  <string name="dc_later">Watch later</string>
+  <string name="dc_seen">Watched</string>
+  <string name="dc_later_row">To watch later</string>
+  <string name="dc_rewatch_row">To rewatch</string>
+  <string name="dc_rewatch_badge">Rewatch</string>
+  <string name="dc_x_show">Show</string>
+  <string name="dc_x_src_discover">Discover</string>
+  <string name="dc_x_empty_later">Nothing marked to watch later yet.</string>
+  <string name="dc_x_empty_rewatch">Rate titles as Loved or Liked and they come back here to rewatch.</string>
 </resources>

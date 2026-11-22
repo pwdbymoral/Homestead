@@ -877,4 +877,13 @@
   <string name="dc_tmdb_on">TMDB: ativo. Fornece os títulos e as sinopses em português e entra no lugar do JustWatch se ele falhar.</string>
   <string name="dc_tmdb_off">TMDB: desativado. Para ativar, grave uma chave gratuita do TMDB em /sdcard/Homestead/tmdb-key.txt.</string>
   <string name="dc_credits">Catálogo do Cinemeta (Stremio) e onde assistir do JustWatch. Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.</string>
+  <string name="dc_later">Ver depois</string>
+  <string name="dc_seen">Já assisti</string>
+  <string name="dc_later_row">Para ver depois</string>
+  <string name="dc_rewatch_row">Para rever</string>
+  <string name="dc_rewatch_badge">Rever</string>
+  <string name="dc_x_show">Mostrar</string>
+  <string name="dc_x_src_discover">Descobrir</string>
+  <string name="dc_x_empty_later">Nada marcado para ver depois ainda.</string>
+  <string name="dc_x_empty_rewatch">Avalie títulos com Amei ou Gostei e eles voltam aqui para rever.</string>
 </resources>

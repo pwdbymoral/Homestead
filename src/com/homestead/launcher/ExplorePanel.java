@@ -63,7 +63,8 @@ final class ExplorePanel {
     private final TextView status;
     private final Chip kindChip, genreChip, orderChip, formatChip;
 
-    private String kind = Explore.ALL, genre = "";
+    private String kind = Explore.ALL, genre = "", mode = "discover";
+    private final Chip modeChip;
     private boolean forYou, grid, firstLoad = true, loading;
     private Explore.Pager pager;
     private int generation;
@@ -71,11 +72,22 @@ final class ExplorePanel {
     private final List<View> cells = new ArrayList<View>();
     private final List<Card> cards = new ArrayList<Card>();
     private LinearLayout gridRow;
+    private View skeleton;
     private final int cardW, cardH, gap;
 
     /** Opens Explore on top of the home screen. */
     static void open(Context c, SettingsPanel.Host host, boolean forYou) {
+        open(c, host, "discover", forYou);
+    }
+
+    /** Opens Explore on one of the sources: "discover", Lists.LATER or Lists.REWATCH. */
+    static void open(Context c, SettingsPanel.Host host, String mode) {
+        open(c, host, mode, true);
+    }
+
+    private static void open(Context c, SettingsPanel.Host host, String mode, boolean forYou) {
         ExplorePanel p = new ExplorePanel(c, host, forYou);
+        p.mode = mode;
         host.showPanel(p.root);
         p.restart();
     }
@@ -112,6 +124,9 @@ final class ExplorePanel {
         LinearLayout chips = new LinearLayout(ctx);
         chips.setOrientation(LinearLayout.HORIZONTAL);
         chips.setClipChildren(false);
+        modeChip = new Chip(ctx.getString(R.string.dc_x_show), new Runnable() {
+            public void run() { cycleMode(); }
+        });
         kindChip = new Chip(ctx.getString(R.string.dc_x_kind), new Runnable() {
             public void run() { cycleKind(); }
         });
@@ -124,7 +139,7 @@ final class ExplorePanel {
         formatChip = new Chip(ctx.getString(R.string.dc_x_format), new Runnable() {
             public void run() { toggleFormat(); }
         });
-        for (Chip ch : new Chip[] {kindChip, genreChip, orderChip, formatChip}) {
+        for (Chip ch : new Chip[] {modeChip, kindChip, genreChip, orderChip, formatChip}) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             lp.rightMargin = dp(10);
             chips.addView(ch.cell, lp);
@@ -208,7 +223,17 @@ final class ExplorePanel {
         }
     }
 
+    private boolean local() { return !"discover".equals(mode); }
+
+    private void cycleMode() {
+        mode = "discover".equals(mode) ? Lists.LATER : Lists.LATER.equals(mode) ? Lists.REWATCH : "discover";
+        restart();
+    }
+
     private void refreshChips() {
+        modeChip.set(c.getString(Lists.LATER.equals(mode) ? R.string.dc_later_row
+                : Lists.REWATCH.equals(mode) ? R.string.dc_rewatch_row : R.string.dc_x_src_discover));
+        orderChip.cell.setVisibility(local() ? View.GONE : View.VISIBLE);
         kindChip.set(Explore.kindName(c, kind));
         genreChip.set(Explore.genreName(c, genre));
         orderChip.set(forYou ? c.getString(R.string.dc_x_foryou, DiscoverPanel.name(c, Taste.selected(c)))
@@ -254,7 +279,8 @@ final class ExplorePanel {
         loading = false;
         shown.clear();
         clearItems();
-        pager = new Explore.Pager(c, kind, genre, Taste.selected(c), forYou);
+        pager = local() ? new Explore.Pager(c, mode, kind, genre, Taste.selected(c))
+                : new Explore.Pager(c, kind, genre, Taste.selected(c), forYou);
         refreshChips();
         loadMore();
     }
@@ -263,7 +289,8 @@ final class ExplorePanel {
         if (loading || pager == null) return;
         if (pager.done()) { setStatus(); return; }
         loading = true;
-        status.setText(c.getString(shown.isEmpty() ? R.string.dc_x_loading : R.string.dc_x_loading_more));
+        status.setText("");
+        showSkeleton();
         final int gen = generation;
         final Explore.Pager p = pager;
         WORK.execute(new Runnable() {
@@ -280,6 +307,7 @@ final class ExplorePanel {
                     public void run() {
                         if (gen != generation) return;
                         loading = false;
+                        hideSkeleton();
                         if (got == null) { status.setText(c.getString(R.string.dc_offline)); return; }
                         boolean wasEmpty = shown.isEmpty();
                         for (Cinemeta.Title t : got) { shown.add(t); addItem(t); }
@@ -303,7 +331,8 @@ final class ExplorePanel {
 
     private void setStatus() {
         if (pager != null && pager.done()) {
-            status.setText(c.getString(shown.isEmpty() ? R.string.dc_x_none : R.string.dc_x_end));
+            int none = Lists.LATER.equals(mode) ? R.string.dc_x_empty_later : Lists.REWATCH.equals(mode) ? R.string.dc_x_empty_rewatch : R.string.dc_x_none;
+            status.setText(c.getString(shown.isEmpty() ? none : R.string.dc_x_end));
         } else {
             status.setText("");
         }
@@ -315,7 +344,25 @@ final class ExplorePanel {
 
     // ------------------------------------------------------------------ the items
 
+    /** Placeholders at the foot of the list while the next batch is on its way. */
+    private void showSkeleton() {
+        hideSkeleton();
+        boolean first = shown.isEmpty();
+        skeleton = grid ? Skeleton.cardGrid(c, first ? 3 : 1, COLS, cardW, cardH, gap)
+                : Skeleton.listRows(c, first ? 6 : 2);
+        content.addView(skeleton, Math.max(0, content.getChildCount() - 1), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private void hideSkeleton() {
+        if (skeleton != null) {
+            content.removeView(skeleton);
+            skeleton = null;
+        }
+    }
+
     private void clearItems() {
+        skeleton = null;
         content.removeAllViews();
         cells.clear();
         cards.clear();

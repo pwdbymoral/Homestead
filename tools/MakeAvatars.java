@@ -42,7 +42,9 @@ public final class MakeAvatars {
         ImageIO.write(glyph(1), "png", new File(out, "ic_rate_like.png"));
         ImageIO.write(glyph(2), "png", new File(out, "ic_rate_no.png"));
         ImageIO.write(glyph(3), "png", new File(out, "ic_rate_clear.png"));
-        System.out.println("wrote the three avatars and the four rating glyphs to " + out);
+        ImageIO.write(glyph(4), "png", new File(out, "ic_rate_later.png"));
+        ImageIO.write(glyph(5), "png", new File(out, "ic_rate_seen.png"));
+        System.out.println("wrote the three avatars and the six rating glyphs to " + out);
     }
 
     private static Graphics2D g(BufferedImage img) {
@@ -220,7 +222,7 @@ public final class MakeAvatars {
 
     // ------------------------------------------------------------------ rating glyphs
 
-    /** 0 heart, 1 thumb up, 2 thumb down, 3 cross: white on transparent. */
+    /** 0 heart, 1 thumb up, 2 thumb down, 3 cross, 4 bookmark, 5 check: white on transparent. */
     private static BufferedImage glyph(int kind) {
         BufferedImage img = new BufferedImage(S, S, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = g(img);
@@ -251,6 +253,22 @@ public final class MakeAvatars {
             t.lineTo(176, 446);
             t.closePath();
             g.fill(t);
+        } else if (kind == 4) {
+            Path2D b = new Path2D.Float();
+            b.moveTo(140, 64);
+            b.lineTo(372, 64);
+            b.lineTo(372, 450);
+            b.lineTo(256, 350);
+            b.lineTo(140, 450);
+            b.closePath();
+            g.fill(b);
+        } else if (kind == 5) {
+            g.setStroke(new BasicStroke(58, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            Path2D k = new Path2D.Float();
+            k.moveTo(100, 272);
+            k.lineTo(214, 386);
+            k.lineTo(414, 142);
+            g.draw(k);
         } else {
             g.setStroke(new BasicStroke(54, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g.draw(new Line2D.Float(130, 130, 382, 382));

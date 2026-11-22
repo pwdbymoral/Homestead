@@ -70,8 +70,7 @@ final class DiscoverPanel {
                 c.getString(R.string.dc_profile_next, name(c, Taste.next(prof))), new Runnable() {
                     public void run() {
                         Taste.select(c, Taste.next(prof));
-                        host.closePanel();
-                        host.showPanel(build(c, host));
+                        host.replacePanel(build(c, host));
                     }
                 });
         ImageView av = who.setThumb(44, 44);
@@ -113,9 +112,10 @@ final class DiscoverPanel {
 
     // ------------------------------------------------------------------ helpers
 
-    private static Panel waiting(final Context c, final SettingsPanel.Host host, String title, String message) {
+    /** A page held while an answer is on its way: a skeleton of what will replace it. */
+    private static Panel waiting(final Context c, final SettingsPanel.Host host, String title, boolean detail) {
         Panel p = new Panel(c, title, null);
-        p.addText(message);
+        p.addCustom(detail ? Skeleton.detail(c) : Skeleton.listRows(c, 6), 4, 8);
         p.addRow(c.getString(R.string.set_back), "", new Runnable() {
             public void run() { host.closePanel(); }
         });
@@ -255,9 +255,8 @@ final class DiscoverPanel {
     }
 
     private static void runSearch(final Context c, final SettingsPanel.Host host, final String q) {
-        host.closePanel();
-        final Panel wait = waiting(c, host, c.getString(R.string.dc_search), c.getString(R.string.dc_searching));
-        host.showPanel(wait.root);
+        final Panel wait = waiting(c, host, c.getString(R.string.dc_search), false);
+        host.replacePanel(wait.root);
         WORK.execute(new Runnable() {
             public void run() {
                 List<Cinemeta.Title> res = null;
@@ -267,10 +266,9 @@ final class DiscoverPanel {
                 UI.post(new Runnable() {
                     public void run() {
                         if (!wanted(wait)) return;
-                        host.closePanel();
                         String msg = found == null ? c.getString(R.string.dc_offline)
                                 : found.isEmpty() ? c.getString(R.string.dc_no_results, q) : null;
-                        host.showPanel(searchPanel(c, host, q, found, msg).root);
+                        host.replacePanel(searchPanel(c, host, q, found, msg).root);
                     }
                 });
             }
@@ -281,8 +279,7 @@ final class DiscoverPanel {
 
     private static void openRecs(final Context c, final SettingsPanel.Host host) {
         final String prof = Taste.selected(c);
-        final Panel wait = waiting(c, host, c.getString(R.string.dc_recs, name(c, prof)),
-                c.getString(R.string.dc_loading_recs));
+        final Panel wait = waiting(c, host, c.getString(R.string.dc_recs, name(c, prof)), false);
         host.showPanel(wait.root);
         WORK.execute(new Runnable() {
             public void run() {
@@ -307,8 +304,7 @@ final class DiscoverPanel {
                 UI.post(new Runnable() {
                     public void run() {
                         if (!wanted(wait)) return;
-                        host.closePanel();
-                        host.showPanel(recsPanel(c, host, prof, ranked, offline).root);
+                        host.replacePanel(recsPanel(c, host, prof, ranked, offline).root);
                     }
                 });
             }
@@ -350,7 +346,8 @@ final class DiscoverPanel {
     // ------------------------------------------------------------------ what was rated
 
     private static String ratingLabel(Context c, int r) {
-        return c.getString(r == Taste.LOVE ? R.string.dc_love : r == Taste.LIKE ? R.string.dc_like : R.string.dc_dislike);
+        return c.getString(r == Taste.LOVE ? R.string.dc_love : r == Taste.LIKE ? R.string.dc_like
+                : r == Taste.WATCHED ? R.string.dc_seen : R.string.dc_dislike);
     }
 
     private static Panel ratedPanel(final Context c, final SettingsPanel.Host host, String prof) {
@@ -376,7 +373,7 @@ final class DiscoverPanel {
     // ------------------------------------------------------------------ one title
 
     private static void openDetail(final Context c, final SettingsPanel.Host host, final Cinemeta.Title base) {
-        final Panel wait = waiting(c, host, label(base), c.getString(R.string.dc_loading_where));
+        final Panel wait = waiting(c, host, label(base), true);
         host.showPanel(wait.root);
         WORK.execute(new Runnable() {
             public void run() {
@@ -395,8 +392,7 @@ final class DiscoverPanel {
                 UI.post(new Runnable() {
                     public void run() {
                         if (!wanted(wait)) return;
-                        host.closePanel();
-                        host.showPanel(detailPanel(c, host, title, found, info).root);
+                        host.replacePanel(detailPanel(c, host, title, found, info).root);
                     }
                 });
             }
@@ -465,19 +461,21 @@ final class DiscoverPanel {
 
         p.addHeader(c.getString(R.string.dc_rate_header, name(c, prof)));
         if (!synopsis.isEmpty()) p.addSectionHelp(synopsis);
-        final int[] marks = {Taste.LOVE, Taste.LIKE, Taste.NO};
-        final int[] glyphs = {R.drawable.ic_rate_love, R.drawable.ic_rate_like, R.drawable.ic_rate_no};
-        final int[] colors = {0xFFFF6B9A, 0xFF7BD88F, 0xFFF0B35A};
-        final Panel.IconButton[] buttons = new Panel.IconButton[3];
+        final int[] marks = {Taste.LOVE, Taste.LIKE, Taste.NO, Taste.WATCHED};
+        final int[] glyphs = {R.drawable.ic_rate_love, R.drawable.ic_rate_like, R.drawable.ic_rate_no, R.drawable.ic_rate_seen};
+        final int[] colors = {0xFFFF6B9A, 0xFF7BD88F, 0xFFF0B35A, 0xFF8FB8FF};
+        final Panel.IconButton[] buttons = new Panel.IconButton[4];
+        final Panel.IconButton[] later = new Panel.IconButton[1];
         final Runnable[] refresh = new Runnable[1];
         refresh[0] = new Runnable() {
             public void run() {
                 int now = Taste.vote(c, prof, t.id);
-                for (int i = 0; i < 3; i++) buttons[i].setOn(now == marks[i]);
+                for (int i = 0; i < 4; i++) buttons[i].setOn(now == marks[i]);
+                later[0].setOn(Taste.isLater(c, prof, t.id));
             }
         };
         LinearLayout bar = p.addIconBar();
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 4; i++) {
             final int mark = marks[i];
             buttons[i] = p.addIcon(bar, glyphs[i], ratingLabel(c, mark), colors[i], new Runnable() {
                 public void run() {
@@ -486,6 +484,13 @@ final class DiscoverPanel {
                 }
             });
         }
+        // Not a judgement: a mark to find the title again, which a rating takes off.
+        later[0] = p.addIcon(bar, R.drawable.ic_rate_later, c.getString(R.string.dc_later), 0xFFE0C070, new Runnable() {
+            public void run() {
+                Taste.setLater(c, prof, t, !Taste.isLater(c, prof, t.id));
+                refresh[0].run();
+            }
+        });
         p.addIcon(bar, R.drawable.ic_rate_clear, c.getString(R.string.dc_unrate_short), 0xFFA9BACC, new Runnable() {
             public void run() {
                 Taste.rate(c, prof, t, 0);
