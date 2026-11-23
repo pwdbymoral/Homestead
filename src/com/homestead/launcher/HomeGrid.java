@@ -1079,8 +1079,41 @@ public class HomeGrid implements SettingsPanel.Host {
     }
 
     /** Rebuild the views over the current model; nothing is re-decoded. */
+    /** The row of the page (a direct child of the column) that holds a view, or null. */
+    private View rowOf(View v) {
+        View p = v;
+        while (p != null && p.getParent() != column) {
+            if (!(p.getParent() instanceof View)) return null;
+            p = (View) p.getParent();
+        }
+        return p;
+    }
+
+    /** The keys of the tiles in the same row as a tile, left to right, with the tile in it. */
+    private List<String> rowKeys(String key) {
+        final List<String> out = new ArrayList<String>();
+        View v = key == null ? null : cellsByKey.get(key);
+        View row = v == null ? null : rowOf(v);
+        if (row == null) return out;
+        final java.util.Map<String, Integer> xs = new java.util.HashMap<String, Integer>();
+        int[] at = new int[2];
+        for (java.util.Map.Entry<String, View> e : cellsByKey.entrySet()) {
+            if (rowOf(e.getValue()) != row) continue;
+            e.getValue().getLocationInWindow(at);
+            xs.put(e.getKey(), at[0]);
+            out.add(e.getKey());
+        }
+        java.util.Collections.sort(out, new java.util.Comparator<String>() {
+            public int compare(String a, String b) { return xs.get(a) - xs.get(b); }
+        });
+        return out;
+    }
+
     public void rebuild() {
         String keep = focusedKey;
+        // A tile that is no longer drawn (a pick that was just rated) hands the focus to the one
+        // that takes its place in the row, not to the start of the page.
+        List<String> mates = rowKeys(keep);
         int y = scroll.getScrollY();
         int[] rx = getRowScrollX();
         boolean wasDock = dock;
@@ -1098,7 +1131,14 @@ public class HomeGrid implements SettingsPanel.Host {
         }
         // Leave focus alone while a panel is open, or the grid would take it from the panel.
         if (panels.isEmpty()) {
-            if (keep == null || !selectKey(keep)) takeFocus();
+            boolean kept = keep != null && selectKey(keep);
+            if (!kept && !mates.isEmpty()) {
+                int at = mates.indexOf(keep);
+                // The ones after it first (they moved up into its place), then those before.
+                for (int i = at + 1; i < mates.size() && !kept; i++) kept = selectKey(mates.get(i));
+                for (int i = at - 1; i >= 0 && !kept; i--) kept = selectKey(mates.get(i));
+            }
+            if (!kept) takeFocus();
         }
         applyScroll(y, rx);
         // A scroll kept from the other design would leave the dock half off the first screen.
