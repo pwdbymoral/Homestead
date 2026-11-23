@@ -182,14 +182,14 @@ final class DiscoverPanel {
      */
     static void prefetch(final Context c, List<Cinemeta.Title> list) {
         List<Future<?>> jobs = new ArrayList<Future<?>>();
-        for (int i = 0; i < list.size() && i < 20; i++) {
+        for (int i = 0; i < list.size() && i < 6; i++) {
             final Cinemeta.Title t = list.get(i);
             if (Where.cachedInfo(t.id) != null) continue;
             jobs.add(FETCH.submit(new Runnable() {
                 public void run() { try { Where.info(c, t.id, t.name); } catch (Exception ignored) { } }
             }));
         }
-        long end = System.currentTimeMillis() + 8000;
+        long end = System.currentTimeMillis() + 3000;
         for (Future<?> f : jobs) {
             try { f.get(Math.max(1, end - System.currentTimeMillis()), TimeUnit.MILLISECONDS); }
             catch (Exception ignored) { }
@@ -300,7 +300,6 @@ final class DiscoverPanel {
                 final boolean offline = pool.isEmpty() && failed > 0;
                 final List<Cinemeta.Title> ranked = alternate(Taste.rank(c, prof, pool));
                 prefetch(c, ranked);
-                System.gc();
                 UI.post(new Runnable() {
                     public void run() {
                         if (!wanted(wait)) return;
@@ -470,7 +469,7 @@ final class DiscoverPanel {
         refresh[0] = new Runnable() {
             public void run() {
                 int now = Taste.vote(c, prof, t.id);
-                for (int i = 0; i < 4; i++) buttons[i].setOn(now == marks[i]);
+                for (int i = 0; i < 4; i++) buttons[i].setOn(i == 3 ? Taste.seen(c, prof, t.id) : now == marks[i]);
                 later[0].setOn(Taste.isLater(c, prof, t.id));
             }
         };

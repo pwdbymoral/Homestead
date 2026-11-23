@@ -120,6 +120,19 @@ final class Where {
         }
     }
 
+    private static long infoOffUntil;
+
+    private static synchronized boolean infoOff() {
+        return System.currentTimeMillis() < infoOffUntil;
+    }
+
+    private static synchronized void noteInfo(IOException e) {
+        String m = e.getMessage();
+        if (m != null && (m.startsWith("HTTP 403") || m.startsWith("HTTP 429"))) {
+            infoOffUntil = System.currentTimeMillis() + 30L * 60L * 1000L;
+        }
+    }
+
     private static void remember(String imdbId, Info info) {
         synchronized (Where.class) { INFO.put(imdbId, info); }
     }
@@ -135,7 +148,7 @@ final class Where {
     static Result lookup(Context c, String imdbId, String title) throws IOException {
         Tmdb.Data tmdb = null;
         if (Tmdb.available(c)) {
-            try { tmdb = Tmdb.fetch(c, imdbId, true); } catch (IOException ignored) { }
+            try { tmdb = Tmdb.fetch(c, imdbId, true); } catch (Exception ignored) { }
         }
         List<Offer> offers = null;
         Info jwInfo = null;
@@ -179,12 +192,13 @@ final class Where {
                 }
             } catch (IOException ignored) { }
         }
-        if (justWatchOff()) throw new IOException("JustWatch is off");
+        if (justWatchOff() || infoOff()) throw new IOException("JustWatch is off");
         Info got;
         try {
             got = infoOf(request(imdbId, title), imdbId);
         } catch (IOException e) {
-            noteJustWatch(e);
+            // A refusal here is for the text of a list only: it must not turn off the offers.
+            noteInfo(e);
             throw e;
         }
         if (got == null) got = new Info("", "");

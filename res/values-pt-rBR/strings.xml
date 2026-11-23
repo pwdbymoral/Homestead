@@ -886,4 +886,5 @@
   <string name="dc_x_src_discover">Descobrir</string>
   <string name="dc_x_empty_later">Nada marcado para ver depois ainda.</string>
   <string name="dc_x_empty_rewatch">Avalie títulos com Amei ou Gostei e eles voltam aqui para rever.</string>
+  <string name="dc_recs_none">Sem sugestões agora. Elas voltam quando a conexão voltar.</string>
 </resources>

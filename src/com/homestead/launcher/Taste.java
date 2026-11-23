@@ -125,27 +125,56 @@ final class Taste {
         return v == null ? 0 : v.optInt("r", 0);
     }
 
-    /** Rates a title for a person ("Juntos" rates for both); 0 removes the rating. */
+    /** Whether a person has watched a title: marked as watched, or rated after it. */
+    static synchronized boolean seen(Context c, String profile, String id) {
+        if (profile.equals(BOTH)) return seen(c, VINI, id) && seen(c, LENA, id);
+        JSONObject v = of(c, profile).optJSONObject(id);
+        return v != null && (v.optInt("r", 0) == WATCHED || v.optInt("s", 0) == 1);
+    }
+
+    /**
+     * Rates a title for a person ("Juntos" rates for both); 0 removes the rating. "Juntos" never
+     * overwrites a different rating either one already gave, and clears only what both agree on.
+     * "Watched" is kept beside a love, like or dislike rather than replacing it.
+     */
     static synchronized void rate(Context c, String profile, Cinemeta.Title t, int rating) {
         if (profile.equals(BOTH)) {
-            rate(c, VINI, t, rating);
-            rate(c, LENA, t, rating);
-            if (rating != 0) removeLater(c, BOTH, t.id);
+            if (rating == 0) {
+                if (vote(c, VINI, t.id) == vote(c, LENA, t.id)) {
+                    rate(c, VINI, t, 0);
+                    rate(c, LENA, t, 0);
+                }
+                return;
+            }
+            for (String p : new String[] {VINI, LENA}) {
+                int cur = vote(c, p, t.id);
+                if (cur == 0 || cur == WATCHED || cur == rating || rating == WATCHED) rate(c, p, t, rating);
+            }
+            removeLater(c, BOTH, t.id);
             return;
         }
         if (rating != 0) removeLater(c, profile, t.id);
         JSONObject p = of(c, profile);
         try {
+            JSONObject old = p.optJSONObject(t.id);
+            int cur = old == null ? 0 : old.optInt("r", 0);
+            boolean seenBefore = old != null && (cur == WATCHED || old.optInt("s", 0) == 1);
             if (rating == 0) {
                 p.remove(t.id);
+            } else if (rating == WATCHED && cur != 0 && cur != WATCHED) {
+                // Already loved, liked or disliked: only note that it was watched.
+                old.put("s", 1);
             } else {
                 StringBuilder g = new StringBuilder();
                 for (String s : t.genres) g.append(g.length() == 0 ? "" : "|").append(s);
-                p.put(t.id, new JSONObject().put("n", t.name).put("t", t.type).put("y", t.year)
-                        .put("g", g.toString()).put("r", rating).put("at", System.currentTimeMillis()));
+                JSONObject v = new JSONObject().put("n", t.name).put("t", t.type).put("y", t.year)
+                        .put("g", g.toString()).put("r", rating).put("at", System.currentTimeMillis());
+                if (seenBefore && rating != WATCHED) v.put("s", 1);
+                p.put(t.id, v);
             }
         } catch (Exception ignored) { }
         changed = true;
+        Recs.stale(c);
         save(c);
     }
 
@@ -194,6 +223,7 @@ final class Taste {
             }
         } catch (Exception ignored) { }
         changed = true;
+        Recs.stale(c);
         saveLater(c);
     }
 
@@ -350,7 +380,7 @@ final class Taste {
             boolean rated = profile.equals(BOTH)
                     ? vote(c, VINI, t.id) != 0 || vote(c, LENA, t.id) != 0
                     : vote(c, profile, t.id) != 0;
-            if (rated) continue;
+            if (rated || isLater(c, profile, t.id)) continue;
             double s;
             if (b == null) {
                 s = score(t, a);

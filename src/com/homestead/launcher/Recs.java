@@ -57,7 +57,7 @@ import java.util.concurrent.Future;
 final class Recs {
 
     private static final long TTL_MS = 12L * 3600L * 1000L, RETRY_MS = 15L * 60L * 1000L;
-    private static final int KEEP = 14;
+    private static final int KEEP = 14, MIN_LEFT = 4;
 
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
     private static final ExecutorService FETCH = Executors.newFixedThreadPool(4);
@@ -92,7 +92,39 @@ final class Recs {
     /** Whether the cache for a profile exists and is still young. */
     static boolean fresh(Context c, String profile) {
         File f = json(c, profile);
-        return f.isFile() && System.currentTimeMillis() - f.lastModified() < TTL_MS;
+        if (!f.isFile() || System.currentTimeMillis() - f.lastModified() >= TTL_MS) return false;
+        // Young, but worn down by what was rated or marked since: not worth keeping.
+        JSONArray a = read(f);
+        if (a == null) return false;
+        int left = 0;
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o == null) continue;
+            String id = o.optString("i");
+            boolean again = o.optInt("w", 0) == 1;
+            if (again ? stillWorth(c, profile, id) : !rated(c, profile, id) && !Taste.isLater(c, profile, id)) left++;
+        }
+        return left >= MIN_LEFT;
+    }
+
+    /**
+     * A rating or a mark changed what the picks should be: they are rebuilt the next time the home
+     * screen is drawn, and the ones there are stay on the screen until the new ones are ready.
+     */
+    static synchronized void stale(Context c) {
+        File[] files = c.getCacheDir().listFiles();
+        if (files != null) {
+            for (File f : files) {
+                String n = f.getName();
+                if (n.startsWith("recs-") && n.endsWith(".json")) f.setLastModified(0L);
+            }
+        }
+        TRIED.clear();
+    }
+
+    /** Whether the picks of a profile are being built right now. */
+    static synchronized boolean loading(String profile) {
+        return RUNNING.contains(profile);
     }
 
     /**

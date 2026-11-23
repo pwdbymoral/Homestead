@@ -1326,7 +1326,22 @@ public class HomeGrid implements SettingsPanel.Host {
         boolean none = items.isEmpty();
         items.add(Recs.moreTile(ctx, AppModel.cellW(ctx), AppModel.cellH(ctx)));
         rowHeaders.put("recs", addHeader(ctx.getString(R.string.dc_recs, DiscoverPanel.name(ctx, prof)), false));
-        if (none) {
+        if (none && !Recs.loading(prof)) {
+            // Nothing to show and nothing on its way (no connection, say): a line of text, not
+            // placeholders that would pulse for ever, and the tile that opens Explore.
+            TextView msg = new TextView(ctx);
+            msg.setText(R.string.dc_recs_none);
+            msg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            msg.setTextColor(0xB3FFFFFF);
+            column.addView(msg, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                    AppModel.cellW(ctx), AppModel.cellH(ctx));
+            mlp.topMargin = dp(GAP_DP);
+            View more = buildTile(items.get(items.size() - 1));
+            stopAt(more, true, true);
+            column.addView(more, mlp);
+        } else if (none) {
             // Until the cache is there: grey cards where the picks will be, and the see-more tile.
             int w = AppModel.cellW(ctx), h = AppModel.cellH(ctx), n = Math.max(1, AppModel.columns(ctx) - 1);
             LinearLayout row = new LinearLayout(ctx);
