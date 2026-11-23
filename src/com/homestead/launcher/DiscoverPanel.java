@@ -195,8 +195,11 @@ final class DiscoverPanel {
      * at most a few seconds; what did not arrive is filled in later, on focus.
      */
     static void prefetch(final Context c, List<Cinemeta.Title> list) {
+        Where.load(c);
         List<Future<?>> jobs = new ArrayList<Future<?>>();
-        for (int i = 0; i < list.size() && i < 6; i++) {
+        // TMDB answers exactly and without a quota to speak of; JustWatch, the reserve, is asked less.
+        int most = Tmdb.available(c) ? 20 : 6;
+        for (int i = 0; i < list.size() && i < most; i++) {
             final Cinemeta.Title t = list.get(i);
             if (Where.cachedInfo(t.id) != null) continue;
             jobs.add(FETCH.submit(new Runnable() {

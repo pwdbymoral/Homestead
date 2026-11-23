@@ -73,6 +73,7 @@ final class Lists {
      */
     static List<AppModel.Item> items(final Context c, String kind, String profile, int w, int h, int max,
                                      final Runnable onNew) {
+        Where.load(c);
         List<AppModel.Item> out = new ArrayList<AppModel.Item>();
         final List<Cinemeta.Title> missing = new ArrayList<Cinemeta.Title>();
         for (Taste.Vote v : source(c, kind, profile)) {

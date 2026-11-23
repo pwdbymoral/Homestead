@@ -101,6 +101,7 @@ final class ExplorePanel {
 
     private ExplorePanel(Context ctx, SettingsPanel.Host host, boolean forYou) {
         this.c = ctx;
+        Where.load(ctx);
         this.host = host;
         this.forYou = forYou;
         this.grid = prefs(ctx).getBoolean("explore_grid", false);
@@ -493,6 +494,8 @@ final class ExplorePanel {
                 name.setTextColor(has ? FOCUS_TEXT : TEXT);
                 meta.setTextColor(has ? 0xFF4A6178 : SUB);
                 desc.setTextColor(has ? 0xFF4A6178 : MUTE);
+                // Past what was fetched up front: the Portuguese text is fetched when the row is reached.
+                if (has && Where.cachedInfo(t.id) == null) fillText(t, name, desc);
             }
         };
         row.setOnFocusChangeListener(paint);
@@ -501,6 +504,24 @@ final class ExplorePanel {
             public void onClick(View v) { open(t); }
         });
         return row;
+    }
+
+    private void fillText(final Cinemeta.Title t, final TextView name, final TextView desc) {
+        final int gen = generation;
+        FETCH.execute(new Runnable() {
+            public void run() {
+                try { Where.info(c, t.id, t.name); } catch (Exception ignored) { }
+                final Where.Info i = Where.cachedInfo(t.id);
+                if (i == null) return;
+                UI.post(new Runnable() {
+                    public void run() {
+                        if (gen != generation) return;
+                        name.setText(label(t));
+                        if (!i.desc.isEmpty()) desc.setText(i.desc);
+                    }
+                });
+            }
+        });
     }
 
     private String label(Cinemeta.Title t) {

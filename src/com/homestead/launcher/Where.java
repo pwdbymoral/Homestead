@@ -96,8 +96,60 @@ final class Where {
     }
 
     private static final java.util.Map<String, Info> INFO = new java.util.LinkedHashMap<String, Info>(64, 0.75f, true) {
-        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Info> e) { return size() > 250; }
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Info> e) { return size() > 400; }
     };
+
+    // The text is also kept in a file, so a list opens in Portuguese on the next start too.
+    private static boolean loaded, saveQueued;
+    private static java.io.File infoFile;
+
+    /** Reads the saved Portuguese text once; safe to call from anywhere, as often as wanted. */
+    static synchronized void load(android.content.Context c) {
+        if (loaded) return;
+        loaded = true;
+        infoFile = new java.io.File(c.getApplicationContext().getCacheDir(), "info-pt.json");
+        try {
+            java.io.FileInputStream in = new java.io.FileInputStream(infoFile);
+            byte[] b = new byte[(int) Math.min(infoFile.length(), 512 * 1024)];
+            int n = 0;
+            try { while (n < b.length) { int r = in.read(b, n, b.length - n); if (r < 0) break; n += r; } }
+            finally { in.close(); }
+            JSONObject o = new JSONObject(new String(b, 0, n, "UTF-8"));
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                String id = it.next();
+                JSONArray v = o.optJSONArray(id);
+                if (v != null && !INFO.containsKey(id)) INFO.put(id, new Info(v.optString(0), v.optString(1)));
+            }
+        } catch (Exception ignored) { }
+    }
+
+    /** Writes the text a few seconds after the last change, off the main thread. */
+    private static synchronized void queueSave() {
+        if (saveQueued || infoFile == null) return;
+        saveQueued = true;
+        new Thread(new Runnable() {
+            public void run() {
+                try { Thread.sleep(5000); } catch (InterruptedException ignored) { }
+                JSONObject o = new JSONObject();
+                synchronized (Where.class) {
+                    saveQueued = false;
+                    for (java.util.Map.Entry<String, Info> e : INFO.entrySet()) {
+                        Info i = e.getValue();
+                        // A title with no text is not kept: it may have some another day.
+                        if (i.title.isEmpty() && i.desc.isEmpty()) continue;
+                        try { o.put(e.getKey(), new JSONArray().put(i.title).put(i.desc)); } catch (Exception ignored) { }
+                    }
+                }
+                java.io.File tmp = new java.io.File(infoFile.getPath() + ".tmp");
+                try {
+                    java.io.FileOutputStream out = new java.io.FileOutputStream(tmp);
+                    try { out.write(o.toString().getBytes("UTF-8")); } finally { out.close(); }
+                    if (!tmp.renameTo(infoFile)) { infoFile.delete(); tmp.renameTo(infoFile); }
+                } catch (Exception ignored) { tmp.delete(); }
+            }
+        }).start();
+    }
 
     /** The Portuguese text already fetched for a title, or null. */
     static synchronized Info cachedInfo(String imdbId) { return INFO.get(imdbId); }
@@ -136,6 +188,7 @@ final class Where {
 
     private static void remember(String imdbId, Info info) {
         synchronized (Where.class) { INFO.put(imdbId, info); }
+        queueSave();
     }
 
     // ------------------------------------------------------------------ lookups

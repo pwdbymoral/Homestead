@@ -160,6 +160,7 @@ final class Recs {
      * each a backdrop of the given size with the Portuguese title on a dark fade.
      */
     static List<AppModel.Item> items(Context c, String profile, int w, int h, int max) {
+        Where.load(c);
         List<AppModel.Item> out = new ArrayList<AppModel.Item>();
         JSONArray a = read(json(c, profile));
         if (a == null) return out;
