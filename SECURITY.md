@@ -15,12 +15,12 @@ are.
 | `SYSTEM_ALERT_WINDOW` | Fallback only | The overlay normally uses `TYPE_ACCESSIBILITY_OVERLAY`, which needs no permission. Declared for devices that refuse that window type. |
 | `PACKAGE_USAGE_STATS` | Optional, unused in practice | Ordering is tracked internally; this is only read if the appop happens to be granted, to pick up launches predating install. |
 | `RECEIVE_BOOT_COMPLETED` | Open the launcher at boot | |
-| `READ_/WRITE_EXTERNAL_STORAGE` | Optional (this fork). Settings backup | Declared but not held unless you grant it with `pm grant`. Writes `/sdcard/Homestead/settings-backup.json` with the preferences only (never the ADB key), and reads it back on a fresh install. |
+| `READ_/WRITE_EXTERNAL_STORAGE` | Optional (this fork). Settings backup | Declared but not held unless you grant it with `pm grant`. Writes `/sdcard/Homestead/settings-backup.json` with the preferences only (never the ADB key), and reads it back on a fresh install. The preferences include the ratings and lists of the Discover profiles; the file is readable by any app that holds storage access. |
 | `REQUEST_INSTALL_PACKAGES` | Update fallback only | Lets the app hand a downloaded update to the system installer when the tunnel is not set up. The system installer still shows its own confirmation. |
 
 ## What goes over the network
 
-The app has exactly three network behaviours, and no others:
+The app has these network behaviours, and no others:
 
 - **Update check.** At most once a day, when the home screen opens or comes back, and
   whenever you press *Check for updates* in Settings, one unauthenticated HTTPS GET to
@@ -43,6 +43,18 @@ The app has exactly three network behaviours, and no others:
   limits the metadata to 256 KB and the image to 16 MB, verifies that it is a usable image,
   then replaces a separate app-private cache. A failed response keeps the previous cache.
   Apart from that region code, no photo, identifier or other TV information is uploaded.
+
+- **Film and series information (this fork's Discover, Explore and picks).** Only the
+  Discover, Explore and home-screen picks features talk to these services, and the home screen's
+  own requests can be turned off under *Discover > Picks on the home screen*:
+  - `v3-cinemeta.strem.io` and `images.metahub.space`: search text, an IMDb id or a genre name
+    (the genres asked for are, indirectly, the ones a profile likes most), and picture downloads.
+  - `apis.justwatch.com` (unofficial) and `api.themoviedb.org` (only with a key you save in
+    `/sdcard/Homestead/tmdb-key.txt`): a title's name and IMDb id, to learn where it is shown and
+    its Portuguese text. Nothing about the TV or the person is sent beyond what any HTTPS request
+    carries (the address and the client name "Homestead").
+  Your ratings, lists and searches stay on the TV, except that they are part of the settings
+  backup below.
 
 There is no telemetry, no crash reporting and no analytics of any kind.
 

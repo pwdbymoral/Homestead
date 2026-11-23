@@ -1292,7 +1292,7 @@ public class HomeGrid implements SettingsPanel.Host {
         if (restore != null) addRestoreTile(restore);
         int n = Math.min(dockCount(liveTv != null), tv.size());
         if (liveTv != null || n > 0) addDock(liveTv, tv.subList(0, n), restore == null);
-        addRecs();
+        if (Prefs.homePicks(ctx)) addRecs();
         List<AppModel.Item> grid = new ArrayList<AppModel.Item>();
         List<String> order = Prefs.rowOrder(ctx);
         for (int i = 0; i < order.size(); i++) {
@@ -2542,6 +2542,7 @@ public class HomeGrid implements SettingsPanel.Host {
         if (it.type == AppModel.TYPE_TITLE) {
             Cinemeta.Title t = Recs.title(it.pkg);
             if (t != null) DiscoverPanel.showTitle(ctx, panelHost, t);
+            else android.widget.Toast.makeText(ctx, R.string.dc_tile_gone, android.widget.Toast.LENGTH_SHORT).show();
             return;
         }
         if (it.type == AppModel.TYPE_SHORTCUT && AppModel.SC_PROFILE.equals(it.cls)) {

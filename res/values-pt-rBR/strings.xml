@@ -808,7 +808,7 @@
   <string name="dc_name_both">Juntos</string>
   <string name="dc_find">Achar algo para ver</string>
   <string name="dc_recs">Recomendados para %1$s</string>
-  <string name="dc_recs_help">Títulos populares nos gêneros que este perfil mais curtiu, sem o que já foi avaliado. Muda um pouco a cada dia.</string>
+  <string name="dc_recs_help">Títulos populares nos gêneros que este perfil mais curtiu, sem o que já foi avaliado. Muda quando você avalia ou marca algo, e com os dias.</string>
   <string name="dc_recs_cold">Avalie alguns títulos primeiro, para o Descobrir aprender o gosto. Até lá, isto é o que está popular.</string>
   <string name="dc_search">Buscar um título</string>
   <string name="dc_search_hint">Digite o título de um filme ou série</string>
@@ -823,7 +823,7 @@
   <string name="dc_no_results">Nada encontrado para \"%1$s\".</string>
   <string name="dc_offline">Não consegui acessar o catálogo. Verifique a internet e tente de novo.</string>
   <string name="dc_where">Onde assistir</string>
-  <string name="dc_where_failed">Não consegui verificar quais apps têm. Tente de novo mais tarde, ou use o Stremio abaixo.</string>
+  <string name="dc_where_failed">Não consegui verificar quais apps têm. Tente de novo mais tarde.</string>
   <string name="dc_not_in_apps">Não está em nenhum dos seus apps agora.</string>
   <string name="dc_also_on">Também em: %1$s (não instalado)</string>
   <string name="dc_open_stremio">Abrir no Stremio</string>
@@ -844,7 +844,7 @@
   <string name="dc_loading_syn">Buscando a sinopse...</string>
   <string name="dc_no_synopsis">Sinopse indisponível.</string>
   <string name="dc_trailer">Assistir ao trailer</string>
-  <string name="dc_unrate_short">Limpar</string>
+  <string name="dc_unrate_short">Desmarcar</string>
   <string name="dc_original_title">Título original: %1$s</string>
   <string name="dc_search_pill">Buscar</string>
   <string name="dc_recs_loading">Preparando as indicações...</string>
@@ -888,4 +888,13 @@
   <string name="dc_x_empty_rewatch">Avalie títulos com Amei ou Gostei e eles voltam aqui para rever.</string>
   <string name="dc_recs_none">Sem sugestões agora. Elas voltam quando a conexão voltar.</string>
   <string name="dc_x_retry">Selecione para tentar de novo.</string>
+  <string name="dc_now">O que ver agora?</string>
+  <string name="dc_now_help">Escolhe ao acaso uma das sugestões deste perfil.</string>
+  <string name="dc_now_none">Ainda não há sugestões. Abra a tela inicial uma vez com internet.</string>
+  <string name="dc_home_picks">Sugestões na tela inicial</string>
+  <string name="dc_home_picks_help">Mostra as sugestões e as suas listas na tela inicial. Desligado, a tela inicial não consulta os serviços de filmes sozinha.</string>
+  <string name="dc_on">Ligado</string>
+  <string name="dc_off">Desligado</string>
+  <string name="dc_recent">Buscas recentes</string>
+  <string name="dc_tile_gone">Esse título saiu da lista. Abra a tela inicial de novo.</string>
 </resources>

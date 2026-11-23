@@ -51,8 +51,8 @@ final class ExplorePanel {
     private static final int ROW_BG = 0x14FFFFFF, FOCUS_BG = 0xFFE8EEF6, FOCUS_TEXT = 0xFF0B1F38, HEAD = 0xFF7FA8D8;
     private static final int COLS = 5;
 
-    private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
-    private static final ExecutorService FETCH = Executors.newFixedThreadPool(3);
+    private static final ExecutorService WORK = Net.pool(1);
+    private static final ExecutorService FETCH = Net.pool(3);
     private static final Handler UI = new Handler(Looper.getMainLooper());
 
     private final Context c;
@@ -205,7 +205,7 @@ final class ExplorePanel {
             cell.setFocusable(true);
             cell.setFocusableInTouchMode(true);
             cell.setPadding(dp(16), dp(8), dp(16), dp(9));
-            name = text(label.toUpperCase(java.util.Locale.getDefault()), 11, MUTE);
+            name = text(label.toUpperCase(java.util.Locale.getDefault()), 13, MUTE);
             name.setLetterSpacing(0.1f);
             value = text("", 17, TEXT);
             value.setSingleLine(true);
@@ -255,12 +255,14 @@ final class ExplorePanel {
         int i = 0;
         for (int k = 0; k < Explore.KINDS.length; k++) if (Explore.KINDS[k].equals(kind)) i = k;
         kind = Explore.KINDS[(i + 1) % Explore.KINDS.length];
+        if (Explore.seriesOnly(genre) && !kind.equals(Explore.ALL) && !kind.equals(Explore.SERIES)) genre = "";
         restart();
     }
 
     private void pickGenre() {
         Panel p = new Panel(c, c.getString(R.string.dc_x_genre), null);
         for (final String g : Explore.GENRES) {
+            if (Explore.seriesOnly(g) && !kind.equals(Explore.ALL) && !kind.equals(Explore.SERIES)) continue;
             p.addRow(Explore.genreName(c, g), g.equals(genre) ? "✓" : "", new Runnable() {
                 public void run() {
                     genre = g;
@@ -470,11 +472,11 @@ final class ExplorePanel {
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        final TextView meta = text(meta(t), 13, SUB);
+        final TextView meta = text(meta(t), 15, SUB);
         meta.setSingleLine(true);
         Where.Info info = Where.cachedInfo(t.id);
         String syn = info != null && !info.desc.isEmpty() ? info.desc : t.desc;
-        final TextView desc = text(syn, 13, MUTE);
+        final TextView desc = text(syn, 15, MUTE);
         desc.setMaxLines(2);
         desc.setEllipsize(TextUtils.TruncateAt.END);
         col.addView(name);

@@ -29,14 +29,22 @@ import java.util.Map;
 
 /**
  * The little HTTPS client the Discover page uses: plain GET/POST with timeouts and a size
- * cap, and small posters kept in a memory cache of a few dozen entries. HTTPS only; nothing
- * about the TV or the person is sent.
+ * cap, and small posters kept in a memory cache of a few dozen entries. HTTPS only; only a title's
+ * name or id, a search text or a genre is sent (see SECURITY.md).
  */
 final class Net {
 
     private static final int CONNECT_MS = 8000, READ_MS = 15000;
 
     private Net() { }
+
+    /** A pool whose threads end when idle, so a few pools do not keep a few dozen threads for ever. */
+    static java.util.concurrent.ExecutorService pool(int n) {
+        java.util.concurrent.ThreadPoolExecutor p = new java.util.concurrent.ThreadPoolExecutor(n, n, 20L,
+                java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.LinkedBlockingQueue<Runnable>());
+        p.allowCoreThreadTimeOut(true);
+        return p;
+    }
 
     static String get(String url, int maxBytes) throws IOException {
         return request(url, null, maxBytes);

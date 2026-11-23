@@ -49,7 +49,10 @@ final class Explore {
         SERIES_ONLY.add("Game-Show");
     }
 
-    private static final ExecutorService POOL = Executors.newFixedThreadPool(2);
+    /** Whether a genre exists for series only (so it is no use under Movies, Animation or Documentaries). */
+    static boolean seriesOnly(String g) { return SERIES_ONLY.contains(g); }
+
+    private static final ExecutorService POOL = Net.pool(2);
 
     private Explore() { }
 

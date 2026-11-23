@@ -151,7 +151,7 @@ final class Tmdb {
             }
             if (best != null) out.add(best);
         }
-        return out;
+        return Where.byUse(out);
     }
 
     /** Our key for a TMDB provider name, or "". Amazon Channels are Prime Video's, not the service's. */
@@ -166,6 +166,7 @@ final class Tmdb {
         if (n.contains("disney")) return "disney";
         if (n.contains("crunchyroll")) return "crunchyroll";
         if (n.contains("pluto")) return "pluto";
+        if (n.contains("claro")) return "claro";
         return "";
     }
 }

@@ -39,8 +39,8 @@ import java.util.concurrent.TimeUnit;
  */
 final class DiscoverPanel {
 
-    private static final ExecutorService WORK = Executors.newFixedThreadPool(2);
-    private static final ExecutorService FETCH = Executors.newFixedThreadPool(4);
+    private static final ExecutorService WORK = Net.pool(2);
+    private static final ExecutorService FETCH = Net.pool(4);
     private static final Handler UI = new Handler(Looper.getMainLooper());
 
     private DiscoverPanel() { }
@@ -80,6 +80,13 @@ final class DiscoverPanel {
         who.setHelp(c.getString(R.string.dc_profile_help));
 
         p.addHeader(c.getString(R.string.dc_find));
+        p.addRow(c.getString(R.string.dc_now), "", new Runnable() {
+            public void run() {
+                Cinemeta.Title t = Recs.pick(c, prof);
+                if (t == null) Toast.makeText(c, R.string.dc_now_none, Toast.LENGTH_LONG).show();
+                else openDetail(c, host, t);
+            }
+        }).opens().setHelp(c.getString(R.string.dc_now_help));
         p.addRow(c.getString(R.string.dc_recs, name(c, prof)), "", new Runnable() {
             public void run() { openRecs(c, host); }
         }).opens().setHelp(c.getString(R.string.dc_recs_help));
@@ -91,6 +98,13 @@ final class DiscoverPanel {
                 public void run() { host.showPanel(ratedPanel(c, host, prof).root); }
             }).opens().setHelp(c.getString(R.string.dc_rated_help));
         }
+        p.addRow(c.getString(R.string.dc_home_picks), c.getString(Prefs.homePicks(c) ? R.string.dc_on : R.string.dc_off), new Runnable() {
+            public void run() {
+                Prefs.setHomePicks(c, !Prefs.homePicks(c));
+                host.rebuildGrid();
+                host.replacePanel(build(c, host));
+            }
+        }).setHelp(c.getString(R.string.dc_home_picks_help));
         p.addHeader(c.getString(R.string.dc_sources));
         p.addText(c.getString(Tmdb.available(c) ? R.string.dc_tmdb_on : R.string.dc_tmdb_off));
         p.addText(c.getString(R.string.dc_credits));
@@ -238,6 +252,13 @@ final class DiscoverPanel {
             }
         });
         if (message != null) p.addText(message);
+        if (results == null && message == null) {
+            List<String> recent = Taste.recentSearches(c);
+            if (!recent.isEmpty()) p.addHeader(c.getString(R.string.dc_recent));
+            for (final String q : recent) {
+                p.addRow(q, "", new Runnable() { public void run() { runSearch(c, host, q); } });
+            }
+        }
         if (results != null && !results.isEmpty()) {
             addTitles(c, host, p, results);
             focusResults(p);
@@ -255,6 +276,7 @@ final class DiscoverPanel {
     }
 
     private static void runSearch(final Context c, final SettingsPanel.Host host, final String q) {
+        Taste.addSearch(c, q);
         final Panel wait = waiting(c, host, c.getString(R.string.dc_search), false);
         host.replacePanel(wait.root);
         WORK.execute(new Runnable() {

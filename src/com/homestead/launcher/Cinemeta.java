@@ -130,12 +130,17 @@ final class Cinemeta {
      * are Cinemeta's own (Action, Comedy, Drama...).
      */
     static List<Title> top(Context c, String type, String genre) throws IOException {
-        File f = new File(c.getCacheDir(), "cat-" + type + "-" + genre.replace(' ', '_') + ".json");
+        return top(c, type, genre, 0);
+    }
+
+    /** The same, starting skip titles down the list (0, 50, 100...). */
+    static List<Title> top(Context c, String type, String genre, int skip) throws IOException {
+        File f = new File(c.getCacheDir(), "cat-" + type + "-" + genre.replace(' ', '_') + (skip > 0 ? "-" + skip : "") + ".json");
         if (f.isFile() && System.currentTimeMillis() - f.lastModified() < CACHE_MS) {
             try { return readCache(f); } catch (Exception ignored) { }
         }
         List<Title> out = list(BASE + "/catalog/" + type + "/top/genre="
-                + URLEncoder.encode(genre, "UTF-8").replace("+", "%20") + ".json", type, 4 * 1024 * 1024, 40);
+                + URLEncoder.encode(genre, "UTF-8").replace("+", "%20") + (skip > 0 ? "&skip=" + skip : "") + ".json", type, 4 * 1024 * 1024, 40);
         if (out.size() > 40) out = new ArrayList<Title>(out.subList(0, 40));
         if (!out.isEmpty()) {
             try { writeCache(f, out); } catch (Exception ignored) { }

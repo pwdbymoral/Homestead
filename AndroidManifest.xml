@@ -11,7 +11,8 @@
        permission; this is used if the window manager refuses that type. -->
   <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
   <!-- The in-app ADB client (this TV's own adbd) and the daily GitHub Releases update
-       check/download. No telemetry. See SECURITY.md. -->
+       check/download, and (Discover, Explore, home picks) film information from Cinemeta, JustWatch and
+       TMDB. No telemetry. See SECURITY.md. -->
   <uses-permission android:name="android.permission.INTERNET"/>
   <!-- Development permission, granted via `pm grant`; lets TV Health apply settings
        fixes. Without it that page is read-only and shows the command instead. -->

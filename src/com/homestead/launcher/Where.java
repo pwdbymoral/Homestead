@@ -51,6 +51,7 @@ final class Where {
             {"disney", "Disney+", "com.disney.disneyplus"},
             {"crunchyroll", "Crunchyroll", "com.crunchyroll.crunchyroid"},
             {"pluto", "Pluto TV", "tv.pluto.android"},
+            {"claro", "Claro tv+", "br.com.claro.now.smarttvclient"},
     };
 
     static final String STREMIO_PKG = "com.stremio.one";
@@ -95,7 +96,7 @@ final class Where {
     }
 
     private static final java.util.Map<String, Info> INFO = new java.util.LinkedHashMap<String, Info>(64, 0.75f, true) {
-        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Info> e) { return size() > 60; }
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Info> e) { return size() > 250; }
     };
 
     /** The Portuguese text already fetched for a title, or null. */
@@ -285,7 +286,15 @@ final class Where {
             Offer o = best.get(s[0]);
             if (o != null) out.add(o);
         }
-        return out;
+        return byUse(out);
+    }
+
+    /** What is included or free first, then channels, then rent and buy; the usual order within each. */
+    static List<Offer> byUse(List<Offer> in) {
+        java.util.Collections.sort(in, new java.util.Comparator<Offer>() {
+            public int compare(Offer a, Offer b) { return rank(a) - rank(b); }
+        });
+        return in;
     }
 
     private static int rank(Offer o) {

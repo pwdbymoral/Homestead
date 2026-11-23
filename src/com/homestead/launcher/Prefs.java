@@ -61,7 +61,7 @@ public final class Prefs {
     private static final String K_UPD_LASTCHECK = "update_last_check";
     private static final String K_UPD_SKIP = "update_skipped_version";
     private static final String K_UPD_NOTIFIED = "update_notified_version";
-    private static final String K_UPD_AUTO = "update_auto_check";
+    private static final String K_UPD_AUTO = "update_auto_check", K_HOME_PICKS = "home_picks";
     private static final String K_SIMPLE = "simple_mode";
     private static final String K_TV_FIRST = "livetv_first";
     private static final String K_GREETING = "greeting";
@@ -451,6 +451,12 @@ public final class Prefs {
     public static boolean autoUpdateCheck(Context c) { return sp(c).getBoolean(K_UPD_AUTO, true); }
     public static void setAutoUpdateCheck(Context c, boolean v) {
         sp(c).edit().putBoolean(K_UPD_AUTO, v).apply();
+    }
+
+    /** Whether the home screen shows the picks and lists (and so asks the movie services for them). */
+    public static boolean homePicks(Context c) { return sp(c).getBoolean(K_HOME_PICKS, true); }
+    public static void setHomePicks(Context c, boolean v) {
+        sp(c).edit().putBoolean(K_HOME_PICKS, v).apply();
     }
 
     /** Epoch millis of the last automatic check; used to throttle to once a day. */

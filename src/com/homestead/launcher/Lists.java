@@ -39,7 +39,7 @@ final class Lists {
     static final String LATER = "later", REWATCH = "rewatch";
 
     private static final long RETRY_MS = 15L * 60L * 1000L;
-    private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
+    private static final ExecutorService WORK = Net.pool(1);
     private static final Handler UI = new Handler(Looper.getMainLooper());
     private static final Set<String> BUSY = new HashSet<String>();
     private static final Map<String, Long> TRIED = new HashMap<String, Long>();

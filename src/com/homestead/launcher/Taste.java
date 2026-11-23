@@ -15,6 +15,7 @@ package com.homestead.launcher;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
@@ -73,8 +74,13 @@ final class Taste {
 
     private static synchronized JSONObject root(Context c) {
         if (data == null) {
-            try { data = new JSONObject(sp(c).getString(K_DATA, "{}")); }
-            catch (Exception e) { data = new JSONObject(); }
+            String raw = sp(c).getString(K_DATA, "{}");
+            try { data = new JSONObject(raw); }
+            catch (Exception e) {
+                // Kept aside before starting again, so a damaged file is not lost by the next save.
+                sp(c).edit().putString("data_corrupt", raw).commit();
+                data = new JSONObject();
+            }
         }
         return data;
     }
@@ -202,6 +208,25 @@ final class Taste {
 
     private static void saveLater(Context c) {
         sp(c).edit().putString(K_LATER, laterRoot(c).toString()).commit();
+    }
+
+    /** The last few searches, newest first. */
+    static synchronized List<String> recentSearches(Context c) {
+        List<String> out = new ArrayList<String>();
+        try {
+            JSONArray a = new JSONArray(sp(c).getString("searches", "[]"));
+            for (int i = 0; i < a.length(); i++) out.add(a.getString(i));
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    static synchronized void addSearch(Context c, String q) {
+        List<String> all = recentSearches(c);
+        all.remove(q);
+        all.add(0, q);
+        JSONArray a = new JSONArray();
+        for (int i = 0; i < all.size() && i < 5; i++) a.put(all.get(i));
+        sp(c).edit().putString("searches", a.toString()).apply();
     }
 
     /** Whether a title is on a profile's watch-later list ("Juntos" has a list of its own). */

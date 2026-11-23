@@ -824,7 +824,7 @@
   <string name="dc_no_results">Nothing found for \"%1$s\".</string>
   <string name="dc_offline">Could not reach the catalogue. Check the internet and try again.</string>
   <string name="dc_where">Where to watch</string>
-  <string name="dc_where_failed">Could not check which apps have it. Try again later, or use Stremio below.</string>
+  <string name="dc_where_failed">Could not check which apps have it. Try again later.</string>
   <string name="dc_not_in_apps">Not in any of your apps right now.</string>
   <string name="dc_also_on">Also on: %1$s (not installed)</string>
   <string name="dc_open_stremio">Open in Stremio</string>
@@ -845,7 +845,7 @@
   <string name="dc_loading_syn">Looking for the synopsis...</string>
   <string name="dc_no_synopsis">No synopsis available.</string>
   <string name="dc_trailer">Watch the trailer</string>
-  <string name="dc_unrate_short">Clear</string>
+  <string name="dc_unrate_short">Unmark</string>
   <string name="dc_original_title">Original title: %1$s</string>
   <string name="dc_search_pill">Search</string>
   <string name="dc_recs_loading">Preparing the picks...</string>
@@ -889,4 +889,13 @@
   <string name="dc_x_empty_rewatch">Rate titles as Loved or Liked and they come back here to rewatch.</string>
   <string name="dc_recs_none">No picks right now. They come back when the connection does.</string>
   <string name="dc_x_retry">Select to try again.</string>
+  <string name="dc_now">What to watch now?</string>
+  <string name="dc_now_help">Picks one of the suggestions for this profile at random.</string>
+  <string name="dc_now_none">No suggestions yet. Open the home screen once with a connection.</string>
+  <string name="dc_home_picks">Picks on the home screen</string>
+  <string name="dc_home_picks_help">Shows the suggestions and your lists on the home screen. Off, the home screen asks the movie services for nothing by itself.</string>
+  <string name="dc_on">On</string>
+  <string name="dc_off">Off</string>
+  <string name="dc_recent">Recent searches</string>
+  <string name="dc_tile_gone">That title is no longer in the list. Open the home screen again.</string>
 </resources>

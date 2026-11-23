@@ -59,8 +59,8 @@ final class Recs {
     private static final long TTL_MS = 12L * 3600L * 1000L, RETRY_MS = 15L * 60L * 1000L;
     private static final int KEEP = 14, MIN_LEFT = 4;
 
-    private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
-    private static final ExecutorService FETCH = Executors.newFixedThreadPool(4);
+    private static final ExecutorService WORK = Net.pool(1);
+    private static final ExecutorService FETCH = Net.pool(4);
     private static final Handler UI = new Handler(Looper.getMainLooper());
     private static final Set<String> RUNNING = new HashSet<String>();
     private static final Map<String, Long> TRIED = new HashMap<String, Long>();
@@ -102,7 +102,8 @@ final class Recs {
             if (o == null) continue;
             String id = o.optString("i");
             boolean again = o.optInt("w", 0) == 1;
-            if (again ? stillWorth(c, profile, id) : !rated(c, profile, id) && !Taste.isLater(c, profile, id)) left++;
+            boolean live = again ? stillWorth(c, profile, id) : !rated(c, profile, id) && !Taste.isLater(c, profile, id);
+            if (live && image(c, id).isFile()) left++;
         }
         return left >= MIN_LEFT;
     }
@@ -120,6 +121,33 @@ final class Recs {
             }
         }
         TRIED.clear();
+    }
+
+    /** One of the picks at random (not rated, not on the later list), or null if there are none. */
+    static Cinemeta.Title pick(Context c, String profile) {
+        JSONArray a = read(json(c, profile));
+        if (a == null) return null;
+        List<Cinemeta.Title> ok = new ArrayList<Cinemeta.Title>();
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o == null) continue;
+            String id = o.optString("i");
+            if (o.optInt("w", 0) == 1 || rated(c, profile, id) || Taste.isLater(c, profile, id)) continue;
+            Cinemeta.Title t = new Cinemeta.Title();
+            t.id = id;
+            t.name = o.optString("e");
+            t.type = o.optString("t", "movie");
+            t.year = o.optString("y");
+            t.rating = (float) o.optDouble("r", 0);
+            JSONArray g = o.optJSONArray("g");
+            if (g != null) {
+                t.genres = new String[g.length()];
+                for (int j = 0; j < g.length(); j++) t.genres[j] = g.optString(j);
+            }
+            t.poster = "https://images.metahub.space/poster/small/" + id + "/img";
+            ok.add(t);
+        }
+        return ok.isEmpty() ? null : ok.get(new java.util.Random().nextInt(ok.size()));
     }
 
     /** Whether the picks of a profile are being built right now. */
@@ -353,11 +381,26 @@ final class Recs {
 
     private static boolean build(final Context c, String profile) throws Exception {
         List<String> genres = Taste.topGenres(c, profile, 3);
+        // The picks differ from one day to the next: another stretch of each list, and one genre
+        // the person has not rated much, so the taste does not close in on itself.
+        final long day = System.currentTimeMillis() / 86400000L;
+        final int skip = (int) ((day + profile.hashCode()) % 3 + 3) % 3 * 50;
+        final String wild = Explore.GENRES[1 + (int) ((day + profile.hashCode()) % (Explore.GENRES.length - 4) + (Explore.GENRES.length - 4)) % (Explore.GENRES.length - 4)];
+        final Set<String> wildIds = new HashSet<String>();
         List<Future<List<Cinemeta.Title>>> jobs = new ArrayList<Future<List<Cinemeta.Title>>>();
         for (final String type : new String[] {"movie", "series"}) {
             for (final String g : genres) {
                 jobs.add(FETCH.submit(new Callable<List<Cinemeta.Title>>() {
-                    public List<Cinemeta.Title> call() throws Exception { return Cinemeta.top(c, type, g); }
+                    public List<Cinemeta.Title> call() throws Exception { return Cinemeta.top(c, type, g, skip); }
+                }));
+            }
+            if (!genres.contains(wild) && !(Explore.seriesOnly(wild) && type.equals("movie"))) {
+                jobs.add(FETCH.submit(new Callable<List<Cinemeta.Title>>() {
+                    public List<Cinemeta.Title> call() throws Exception {
+                        List<Cinemeta.Title> l = Cinemeta.top(c, type, wild, 0);
+                        synchronized (wildIds) { for (Cinemeta.Title t : l) wildIds.add(t.id); }
+                        return l;
+                    }
                 }));
             }
         }
@@ -368,6 +411,16 @@ final class Recs {
         if (pool.isEmpty()) return false;
         List<Cinemeta.Title> ranked = DiscoverPanel.alternate(Taste.rank(c, profile, pool));
         if (ranked.size() > KEEP) ranked = new ArrayList<Cinemeta.Title>(ranked.subList(0, KEEP));
+        // One title of the genre off the beaten path, in fourth place.
+        for (Cinemeta.Title t : Taste.rank(c, profile, pool)) {
+            boolean w;
+            synchronized (wildIds) { w = wildIds.contains(t.id); }
+            if (!w) continue;
+            boolean there = false;
+            for (Cinemeta.Title x : ranked) if (x.id.equals(t.id)) there = true;
+            if (!there) ranked.add(Math.min(3, ranked.size()), t);
+            break;
+        }
         // A title loved at least six months ago comes back as a pick, marked, in third place.
         final Set<String> again = new HashSet<String>();
         List<Taste.Vote> due = Taste.rewatchDue(c, profile, 180L * 24L * 3600L * 1000L);
