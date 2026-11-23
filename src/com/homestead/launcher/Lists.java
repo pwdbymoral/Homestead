@@ -63,7 +63,7 @@ final class Lists {
     }
 
     private static File image(Context c, String id) {
-        return new File(c.getCacheDir(), "bd-" + id + ".jpg");
+        return Backdrops.file(c, id);
     }
 
     /**
@@ -117,15 +117,8 @@ final class Lists {
             public void run() {
                 boolean changed = false;
                 for (Cinemeta.Title t : todo) {
-                    File img = image(c, t.id);
-                    if (!img.isFile()) {
-                        try {
-                            byte[] data = Net.download("https://images.metahub.space/background/small/" + t.id + "/img", 300 * 1024);
-                            FileOutputStream f = new FileOutputStream(img);
-                            try { f.write(data); } finally { f.close(); }
-                            changed = true;
-                        } catch (Exception ignored) { }
-                    }
+                    boolean had = image(c, t.id).isFile();
+                    if (Backdrops.ensure(c, t.id) != null && !had) changed = true;
                     if (Where.cachedInfo(t.id) == null) {
                         try {
                             Where.info(c, t.id, t.name);

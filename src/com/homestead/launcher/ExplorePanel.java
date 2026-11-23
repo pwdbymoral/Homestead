@@ -71,6 +71,7 @@ final class ExplorePanel {
     private final List<Cinemeta.Title> shown = new ArrayList<Cinemeta.Title>();
     private final List<View> cells = new ArrayList<View>();
     private final List<Card> cards = new ArrayList<Card>();
+    private final List<RowThumb> thumbs = new ArrayList<RowThumb>();
     private LinearLayout gridRow;
     private View skeleton;
     private final int cardW, cardH, gap;
@@ -171,6 +172,15 @@ final class ExplorePanel {
             }
         });
         refreshChips();
+        // Closed for good (a page above it only hides it): stop the reads that chain on.
+        root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            public void onViewAttachedToWindow(View v) { }
+            public void onViewDetachedFromWindow(View v) {
+                generation++;
+                loading = false;
+                UI.removeCallbacks(trim);
+            }
+        });
     }
 
     private TextView text(String s, int sp, int color) {
@@ -290,6 +300,7 @@ final class ExplorePanel {
         if (pager.done()) { setStatus(); return; }
         loading = true;
         status.setText("");
+        status.setFocusable(false);
         showSkeleton();
         final int gen = generation;
         final Explore.Pager p = pager;
@@ -308,7 +319,7 @@ final class ExplorePanel {
                         if (gen != generation) return;
                         loading = false;
                         hideSkeleton();
-                        if (got == null) { status.setText(c.getString(R.string.dc_offline)); return; }
+                        if (got == null) { showRetry(); return; }
                         boolean wasEmpty = shown.isEmpty();
                         for (Cinemeta.Title t : got) { shown.add(t); addItem(t); }
                         setStatus();
@@ -329,7 +340,19 @@ final class ExplorePanel {
         });
     }
 
+    /** A line at the foot of the list that asks again when selected, for after a failed read. */
+    private void showRetry() {
+        status.setText(c.getString(R.string.dc_offline) + "  " + c.getString(R.string.dc_x_retry));
+        status.setFocusable(true);
+        status.setFocusableInTouchMode(true);
+        status.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { loadMore(); }
+        });
+    }
+
     private void setStatus() {
+        status.setFocusable(false);
+        status.setOnClickListener(null);
         if (pager != null && pager.done()) {
             int none = Lists.LATER.equals(mode) ? R.string.dc_x_empty_later : Lists.REWATCH.equals(mode) ? R.string.dc_x_empty_rewatch : R.string.dc_x_none;
             status.setText(c.getString(shown.isEmpty() ? none : R.string.dc_x_end));
@@ -366,6 +389,7 @@ final class ExplorePanel {
         content.removeAllViews();
         cells.clear();
         cards.clear();
+        thumbs.clear();
         gridRow = null;
         content.addView(status);
     }
@@ -436,7 +460,9 @@ final class ExplorePanel {
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(dp(54), dp(81));
         tlp.rightMargin = dp(16);
         row.addView(thumb, tlp);
-        loadThumb(thumb, t.poster);
+        final RowThumb rt = new RowThumb(row, thumb, t.poster);
+        thumbs.add(rt);
+        rt.load();
 
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -559,15 +585,8 @@ final class ExplorePanel {
             final int gen = generation;
             FETCH.execute(new Runnable() {
                 public void run() {
-                    File f = new File(c.getCacheDir(), "bd-" + t.id + ".jpg");
-                    if (!f.isFile()) {
-                        try {
-                            byte[] data = Net.download("https://images.metahub.space/background/small/" + t.id + "/img", 300 * 1024);
-                            FileOutputStream out = new FileOutputStream(f);
-                            try { out.write(data); } finally { out.close(); }
-                        } catch (Exception ignored) { }
-                    }
-                    Bitmap src = f.isFile() ? Recs.decode(f, cardW) : null;
+                    File f = Backdrops.ensure(c, t.id);
+                    Bitmap src = f != null ? Recs.decode(f, cardW) : null;
                     final Bitmap tile = src == null ? null : Recs.composeFrom(c, src, shownName(t), cardW, cardH);
                     UI.post(new Runnable() {
                         public void run() {
@@ -603,9 +622,34 @@ final class ExplorePanel {
         return top + v.getHeight() > y - 2 * h && top < y + 3 * h;
     }
 
+    /** The poster of one row of the list: let go when the row is far from the view, loaded again near it. */
+    private final class RowThumb {
+        final View row;
+        final ImageView iv;
+        final String url;
+        boolean loaded;
+
+        RowThumb(View row, ImageView iv, String url) { this.row = row; this.iv = iv; this.url = url; }
+
+        void load() {
+            if (loaded || url == null || url.isEmpty()) return;
+            loaded = true;
+            loadThumb(iv, url);
+        }
+
+        void release() {
+            if (!loaded) return;
+            iv.setImageDrawable(null);
+            loaded = false;
+        }
+    }
+
     /** After the scroll settles: load the cards that have come near and free the ones far away. */
     private final Runnable trim = new Runnable() {
         public void run() {
+            for (RowThumb r : thumbs) {
+                if (inWindow(r.row)) r.load(); else r.release();
+            }
             for (Card card : cards) {
                 if (inWindow(card.view)) card.maybeLoad(); else card.release();
             }

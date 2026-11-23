@@ -137,7 +137,9 @@ final class Cinemeta {
         List<Title> out = list(BASE + "/catalog/" + type + "/top/genre="
                 + URLEncoder.encode(genre, "UTF-8").replace("+", "%20") + ".json", type, 4 * 1024 * 1024, 40);
         if (out.size() > 40) out = new ArrayList<Title>(out.subList(0, 40));
-        try { writeCache(f, out); } catch (Exception ignored) { }
+        if (!out.isEmpty()) {
+            try { writeCache(f, out); } catch (Exception ignored) { }
+        }
         return out;
     }
 

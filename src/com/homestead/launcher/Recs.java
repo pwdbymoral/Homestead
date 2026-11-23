@@ -74,7 +74,7 @@ final class Recs {
     }
 
     private static File image(Context c, String id) {
-        return new File(c.getCacheDir(), "recs-" + id + ".jpg");
+        return Backdrops.file(c, id);
     }
 
     /** Notes the title behind a tile drawn elsewhere (the lists), for when it is selected. */
@@ -218,7 +218,10 @@ final class Recs {
             while (o.outWidth / (sample * 2) >= w) sample *= 2;
             o = new BitmapFactory.Options();
             o.inSampleSize = sample;
-            return BitmapFactory.decodeFile(img.getPath(), o);
+            Bitmap b = BitmapFactory.decodeFile(img.getPath(), o);
+            // A file that is no picture is let go, so it is fetched again rather than kept for ever.
+            if (b == null) img.delete();
+            return b;
         } catch (Throwable t) {
             return null;
         }
@@ -388,14 +391,7 @@ final class Recs {
                         Where.Info i = Where.info(c, t.id, t.name);
                         if (i != null && !i.title.isEmpty()) synchronized (names) { names.put(t.id, i.title); }
                     } catch (Exception ignored) { }
-                    File img = image(c, t.id);
-                    if (!img.isFile()) {
-                        try {
-                            byte[] data = Net.download("https://images.metahub.space/background/small/" + t.id + "/img", 300 * 1024);
-                            FileOutputStream out = new FileOutputStream(img);
-                            try { out.write(data); } finally { out.close(); }
-                        } catch (Exception ignored) { }
-                    }
+                    Backdrops.ensure(c, t.id);
                 }
             }));
         }
@@ -440,8 +436,9 @@ final class Recs {
         if (files == null) return;
         for (File f : files) {
             String n = f.getName();
-            if (n.startsWith("recs-tt") && n.endsWith(".jpg")
-                    && !used.contains(n.substring(5, n.length() - 4))) f.delete();
+            // The pictures this file used to keep under its own names: now one file per title.
+            if (n.startsWith("recs-tt") && n.endsWith(".jpg")) f.delete();
         }
+        Backdrops.trim(c, used);
     }
 }

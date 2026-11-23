@@ -98,7 +98,7 @@ final class Explore {
     /** One catalogue list being read: its kind, its genre and how far it has been read. */
     private static final class Source {
         final String type, genre;
-        int skip;
+        int skip, fails;
         boolean end;
         Source(String type, String genre) { this.type = type; this.genre = genre; }
     }
@@ -216,13 +216,17 @@ final class Explore {
                         List<Cinemeta.Title> p = jobs.get(i).get();
                         any = true;
                         s.skip += 50;
-                        if (p.size() < 50) s.end = true;
+                        s.fails = 0;
+                        // A page can come back short of fifty once entries without an id are left out,
+                        // so only an empty one is the end.
+                        if (p.isEmpty()) s.end = true;
                         for (Cinemeta.Title t : p) {
                             if (!seen.add(t.id) || !passes(t) || rated(t.id)) continue;
                             chunk.add(t);
                         }
                     } catch (Exception e) {
-                        s.end = true;
+                        // A slip in the connection is tried again; three in a row end the source.
+                        if (++s.fails >= 3) s.end = true;
                         if (e.getCause() instanceof IOException) failure = (IOException) e.getCause();
                         else failure = new IOException("page failed");
                     }

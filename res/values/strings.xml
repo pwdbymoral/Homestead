@@ -888,4 +888,5 @@
   <string name="dc_x_empty_later">Nothing marked to watch later yet.</string>
   <string name="dc_x_empty_rewatch">Rate titles as Loved or Liked and they come back here to rewatch.</string>
   <string name="dc_recs_none">No picks right now. They come back when the connection does.</string>
+  <string name="dc_x_retry">Select to try again.</string>
 </resources>
