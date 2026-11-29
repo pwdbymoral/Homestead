@@ -422,14 +422,66 @@ final class ExplorePanel {
             content.addView(cell, content.getChildCount() - 1, lp);
         }
         cells.add(cell);
-        final int index = cells.size() - 1;
+        final Cinemeta.Title title = t;
+        cell.setOnKeyListener(new View.OnKeyListener() {
+            public boolean onKey(View v, int code, android.view.KeyEvent e) {
+                if (code != android.view.KeyEvent.KEYCODE_MENU || Prefs.simpleMode(c)) return false;
+                if (e.getAction() == android.view.KeyEvent.ACTION_UP) {
+                    DiscoverPanel.showMenu(c, host, title, new Runnable() {
+                        public void run() { dropIfGone(title); }
+                    });
+                }
+                return true;
+            }
+        });
         View.OnFocusChangeListener base = cell.getOnFocusChangeListener();
         final View.OnFocusChangeListener inner = base;
         cell.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             public void onFocusChange(View v, boolean has) {
                 if (inner != null) inner.onFocusChange(v, has);
+                if (has && forYou && !local()) SeenPicks.focused(c, Taste.selected(c), title.id);
                 // Near the end of what is shown: ask for the next batch before it is needed.
-                if (has && index >= cells.size() - 8) loadMore();
+                if (has && cells.indexOf(v) >= cells.size() - 8) loadMore();
+            }
+        });
+    }
+
+    /** Takes a title off the page once what was chosen in its menu means it no longer belongs there. */
+    private void dropIfGone(Cinemeta.Title t) {
+        String prof = Taste.selected(c);
+        boolean gone;
+        if (Lists.LATER.equals(mode)) gone = !Taste.isLater(c, prof, t.id);
+        else if (local()) {
+            gone = true;
+            for (Taste.Vote v : Taste.rewatch(c, prof)) if (v.id.equals(t.id)) gone = false;
+        } else gone = Taste.settled(c, prof, t.id) || forYou && Taste.isLater(c, prof, t.id);
+        final int at = shown.indexOf(t);
+        if (!gone || at < 0) return;
+        shown.remove(at);
+        View cell = cells.remove(at);
+        if (grid) {
+            cards.remove(at);
+            // The cards after it move up by one; the rows are the first children of the page.
+            for (int r = at / COLS; r * COLS <= cells.size(); r++) ((LinearLayout) content.getChildAt(r)).removeAllViews();
+            for (int i = at / COLS * COLS; i < cells.size(); i++) {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(cardW, cardH);
+                if (i % COLS > 0) lp.leftMargin = gap;
+                ((LinearLayout) content.getChildAt(i / COLS)).addView(cells.get(i), lp);
+            }
+            gridRow = cells.isEmpty() ? null : (LinearLayout) content.getChildAt((cells.size() - 1) / COLS);
+            // A row left empty goes, or the next batch would be added after it.
+            if (cells.size() % COLS == 0) content.removeViewAt(cells.size() / COLS);
+        } else {
+            thumbs.remove(at);
+            content.removeView(cell);
+        }
+        // After the page has taken its focus back from the menu.
+        UI.post(new Runnable() {
+            public void run() {
+                if (cells.isEmpty()) kindChip.cell.requestFocus();
+                else cells.get(Math.min(at, cells.size() - 1)).requestFocus();
+                if (cells.size() - at < 8) loadMore();
+                UI.post(trim);
             }
         });
     }
@@ -483,6 +535,11 @@ final class ExplorePanel {
         col.addView(name);
         col.addView(meta);
         col.addView(desc);
+        final TextView why = text(t.why, 14, HEAD);
+        why.setSingleLine(true);
+        why.setEllipsize(TextUtils.TruncateAt.END);
+        if (t.why.isEmpty()) why.setVisibility(View.GONE);
+        col.addView(why);
         row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         final View.OnFocusChangeListener paint = new View.OnFocusChangeListener() {
@@ -493,6 +550,7 @@ final class ExplorePanel {
                 row.setBackground(bg);
                 name.setTextColor(has ? FOCUS_TEXT : TEXT);
                 meta.setTextColor(has ? 0xFF4A6178 : SUB);
+                why.setTextColor(has ? 0xFF2A5A94 : HEAD);
                 desc.setTextColor(has ? 0xFF4A6178 : MUTE);
                 // Past what was fetched up front: the Portuguese text is fetched when the row is reached.
                 if (has && Where.cachedInfo(t.id) == null) fillText(t, name, desc);
@@ -584,8 +642,20 @@ final class ExplorePanel {
             fallback.setGravity(Gravity.CENTER);
             fallback.setPadding(dp(10), dp(6), dp(10), dp(6));
             view.addView(fallback, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            // Only on the card in focus: on every card it is noise, and it needs a few lines.
+            final TextView why = text(t.why, 12, TEXT);
+            why.setMaxLines(3);
+            why.setEllipsize(TextUtils.TruncateAt.END);
+            why.setPadding(dp(8), dp(4), dp(8), dp(4));
+            GradientDrawable shade = new GradientDrawable();
+            shade.setCornerRadii(new float[] {dp(8), dp(8), dp(8), dp(8), 0, 0, 0, 0});
+            shade.setColor(0xB3000000);
+            why.setBackground(shade);
+            view.addView(why, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+            why.setVisibility(View.GONE);
             view.setOnFocusChangeListener(new View.OnFocusChangeListener() {
                 public void onFocusChange(View v, boolean has) {
+                    why.setVisibility(has && !t.why.isEmpty() ? View.VISIBLE : View.GONE);
                     GradientDrawable ring = new GradientDrawable();
                     ring.setCornerRadius(dp(8));
                     if (has) ring.setStroke(dp(3), 0xF2FFFFFF);

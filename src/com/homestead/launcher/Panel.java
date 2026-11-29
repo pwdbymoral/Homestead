@@ -54,6 +54,42 @@ public class Panel {
      */
     public static final String HOME_BG_TAG = "homestead:home-background";
 
+    /** Tag of a sheet, which the grid gives the part of the home background that lies behind it. */
+    public static final String SHEET_TAG = "homestead:sheet";
+
+    /** Paints a sheet with the home background as it lies there, darkened a little, not a colour of its own. */
+    static void dressSheet(View root, final android.graphics.drawable.Drawable home) {
+        if (home == null) return;
+        final View sheet = ((ViewGroup) root).getChildAt(0);
+        final float r = root.getResources().getDisplayMetrics().density * 22;
+        sheet.setBackground(new android.graphics.drawable.Drawable() {
+            private final android.graphics.Path clip = new android.graphics.Path();
+            @Override protected void onBoundsChange(android.graphics.Rect b) {
+                clip.reset();
+                clip.addRoundRect(new android.graphics.RectF(b), new float[]{r, r, 0, 0, 0, 0, r, r},
+                        android.graphics.Path.Direction.CW);
+                invalidateSelf();
+            }
+            @Override public void draw(android.graphics.Canvas cv) {
+                cv.save();
+                cv.clipPath(clip);
+                cv.save();
+                cv.translate(-sheet.getLeft(), 0);
+                home.setBounds(0, 0, sheet.getRight(), sheet.getHeight());
+                home.draw(cv);
+                cv.restore();
+                // Dark for the text over a photo, then a light veil so it stands off the page.
+                cv.drawColor(0x59000000);
+                cv.drawColor(0x14FFFFFF);
+                cv.restore();
+            }
+            @Override public void getOutline(android.graphics.Outline o) { o.setRect(getBounds()); }
+            @Override public void setAlpha(int a) { }
+            @Override public void setColorFilter(android.graphics.ColorFilter f) { }
+            @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+        });
+    }
+
     private static final int NAVY = 0xFF0B1F38, SHEET_BG = 0xFF0E2542;
     private static final int TEXT = 0xFFEAF0F7, SUB = 0xFFA9BACC, MUTE = 0xFF7C8FA4;
     private static final int HEAD = 0xFF7FA8D8, ROW_BG = 0x10FFFFFF, PANE_BG = 0x12FFFFFF;
@@ -147,6 +183,7 @@ public class Panel {
         if (style == SHEET) {
             // Dim the home screen, which stays visible and live to the left.
             root.setBackgroundColor(0x80000000);
+            root.setTag(SHEET_TAG);
 
             LinearLayout sheet = new LinearLayout(c);
             sheet.setOrientation(LinearLayout.VERTICAL);

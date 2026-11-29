@@ -76,6 +76,12 @@ public class HomeGrid implements SettingsPanel.Host {
     private static final int HEADER_SP = 21;
     private static final int HEADER_TOP_DP = 28;
     private static final int HEADER_BOTTOM_DP = 12;
+    // The compact design: flat, small and still.
+    private static final int COMPACT_BG = 0xFF111114, COMPACT_CARD = 0xFF24242B, COMPACT_EDGE = 0xFF55555F;
+    private static final int COMPACT_TEXT = 0xFFF4F4F0, COMPACT_SUB = 0xFFB8BDC8;
+    private static final int COMPACT_BAR_DP = 44, COMPACT_PILL_DP = 28, CAPTION_DP = 20;
+    private static final Backgrounds.Preset COMPACT_LOOK = new Backgrounds.Preset(
+            "compact", "compact", COMPACT_BG, COMPACT_BG, COMPACT_TEXT, COMPACT_TEXT, 0);
     private static final float FOCUS_SCALE = 1.10f;
     private static final long FOCUS_MS = 140L;
     /** Below the last row: room for a focused tile's growth and its name, clear of the screen edge. */
@@ -116,6 +122,8 @@ public class HomeGrid implements SettingsPanel.Host {
 
     /** The dock design is in use for this build (Settings, Home screen, Design). */
     private boolean dock;
+    /** The compact design: the dock's order of rows (dock is true too), drawn its own way. */
+    private boolean compact;
     /** Behind everything; coloured by the focused banner in the dock design, else empty. */
     private final View glow;
     private int glowColor;
@@ -433,13 +441,16 @@ public class HomeGrid implements SettingsPanel.Host {
             }
             state = "photo|" + (photo == null ? "none" : key) + "|" + Backgrounds.dimAlpha(ctx);
         }
+        // The compact design has a flat ground of its own; a chosen picture still shows.
+        boolean flat = Prefs.compact(ctx) && photo == null;
+        if (flat) { p = COMPACT_LOOK; state = "compact"; }
         if (state.equals(painted)) return;
         painted = state;
         look = p;
         // The glow belongs to the colour presets; over a picture it only tints it.
-        if (dock) setGlow(focusedAccent);
+        if (dock) setGlow(Prefs.compact(ctx) ? 0 : focusedAccent);
         root.setBackground(photo != null ? Backgrounds.photoDrawable(ctx, photo)
-                : Backgrounds.drawable(p));
+                : flat ? new android.graphics.drawable.ColorDrawable(COMPACT_BG) : Backgrounds.drawable(p));
         paintText(clock);
         paintText(greet);
         paintText(date);
@@ -484,7 +495,8 @@ public class HomeGrid implements SettingsPanel.Host {
             String fmt = (mode == Prefs.CLOCK_12H) ? "h:mm a" : "HH:mm";
             clock.setText(new SimpleDateFormat(fmt, Locale.getDefault()).format(now));
         }
-        dateText.setText(dateString(now, true).toUpperCase(Locale.getDefault()));
+        String day = dateString(now, true);
+        dateText.setText(Prefs.compact(ctx) ? day : day.toUpperCase(Locale.getDefault()));
     }
 
     /**
@@ -646,6 +658,12 @@ public class HomeGrid implements SettingsPanel.Host {
     private boolean showTileMenu() {
         if (focusedKey == null || Prefs.simpleMode(ctx) || pillsByKey.containsKey(focusedKey)) {
             return false;
+        }
+        if (focusedKey.startsWith("tt:") && cellsByKey.containsKey(focusedKey)) {
+            Cinemeta.Title t = Recs.title(focusedKey.substring(3));
+            if (t == null) return false;
+            DiscoverPanel.showMenu(ctx, panelHost, t, null);
+            return true;
         }
         final AppModel.Item it = itemFor(focusedKey);
         if (it == null || it.type == AppModel.TYPE_RESTORE || !cellsByKey.containsKey(focusedKey)) {
@@ -844,6 +862,8 @@ public class HomeGrid implements SettingsPanel.Host {
             Drawable bg = homeBackdrop();
             if (bg != null) v.setBackground(bg);
         }
+        boolean sheet = Panel.SHEET_TAG.equals(v.getTag());
+        if (sheet) Panel.dressSheet(v, homeBackdrop());
         // Stop the grid, and any panel underneath, from stealing D-pad focus.
         gridFocusable(false);
         View under = panels.isEmpty() ? null : panels.get(panels.size() - 1);
@@ -852,8 +872,9 @@ public class HomeGrid implements SettingsPanel.Host {
         if (under instanceof ViewGroup) {
             ((ViewGroup) under).setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         }
-        // Only the top page is drawn, so a sheet over a sheet does not dim the grid twice.
-        if (under != null) under.setVisibility(View.INVISIBLE);
+        // Only the top page is drawn, so a sheet over a sheet does not dim the grid twice; a
+        // sheet over a full page leaves that in view.
+        if (under != null && !(sheet && !Panel.SHEET_TAG.equals(under.getTag()))) under.setVisibility(View.INVISIBLE);
         root.addView(v, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         panels.add(v);
@@ -1158,10 +1179,11 @@ public class HomeGrid implements SettingsPanel.Host {
         builtOrder = AppModel.order();
         builtGen = layoutGen;
         // Simple mode keeps its own plain layout whatever the design.
-        dock = Prefs.design(ctx) == Prefs.DESIGN_DOCK && !Prefs.simpleMode(ctx);
+        dock = Prefs.dockLayout(ctx);
+        compact = Prefs.compact(ctx);
         dockKeys.clear();
         dockTitle = null;
-        if (!dock) setGlow(0);
+        if (!dock || compact) setGlow(0);
         updateClock();
         try {
             buildTopBar();
@@ -1330,8 +1352,18 @@ public class HomeGrid implements SettingsPanel.Host {
                                List<AppModel.Item> inputs, List<AppModel.Item> shortcuts,
                                List<AppModel.Item> nonTv) {
         if (restore != null) addRestoreTile(restore);
-        int n = Math.min(dockCount(liveTv != null), tv.size());
-        if (liveTv != null || n > 0) addDock(liveTv, tv.subList(0, n), restore == null);
+        // Compact has no band at the foot of the screen: the first apps are a row at the top.
+        int n = Math.min(compact ? AppModel.columns(ctx) : dockCount(liveTv != null), tv.size());
+        if (compact) {
+            if (liveTv != null) addLiveTvTile(liveTv);
+            if (n > 0) {
+                rowHeaders.put("apps", addHeader(ctx.getString(R.string.home_sec_dock),
+                        restore == null && liveTv == null));
+                addTileGrid(tv.subList(0, n));
+            }
+        } else if (liveTv != null || n > 0) {
+            addDock(liveTv, tv.subList(0, n), restore == null);
+        }
         if (Prefs.homePicks(ctx)) addRecs();
         List<AppModel.Item> grid = new ArrayList<AppModel.Item>();
         List<String> order = Prefs.rowOrder(ctx);
@@ -1389,13 +1421,13 @@ public class HomeGrid implements SettingsPanel.Host {
             row.setClipChildren(false);
             for (int i = 0; i < n; i++) {
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, h);
-                if (i > 0) lp.leftMargin = dp(GAP_DP);
+                if (i > 0) lp.leftMargin = dp(AppModel.gapDp(ctx));
                 row.addView(Skeleton.card(ctx, w, h), lp);
             }
             View more = buildTile(items.get(items.size() - 1));
             stopAt(more, true, true);
             LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(w, h);
-            mlp.leftMargin = dp(GAP_DP);
+            mlp.leftMargin = dp(AppModel.gapDp(ctx));
             row.addView(more, mlp);
             column.addView(row, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1403,7 +1435,7 @@ public class HomeGrid implements SettingsPanel.Host {
             addTileGrid(items);
         }
         // Air before the grid of apps under it, which has no heading of its own to give it.
-        column.addView(new View(ctx), new LinearLayout.LayoutParams(1, dp(GAP_DP * 3)));
+        addAir();
         addList(Lists.LATER, R.string.dc_later_row);
         addList(Lists.REWATCH, R.string.dc_rewatch_row);
     }
@@ -1420,7 +1452,12 @@ public class HomeGrid implements SettingsPanel.Host {
         items.add(Recs.moreTile(ctx, w, h, kind));
         rowHeaders.put(kind, addHeader(ctx.getString(titleRes), false));
         addTileGrid(items);
-        column.addView(new View(ctx), new LinearLayout.LayoutParams(1, dp(GAP_DP * 3)));
+        addAir();
+    }
+
+    /** The space after a row of picks; in compact the next heading's margin is enough. */
+    private void addAir() {
+        if (!compact) column.addView(new View(ctx), new LinearLayout.LayoutParams(1, dp(GAP_DP * 3)));
     }
 
     /**
@@ -1673,10 +1710,19 @@ public class HomeGrid implements SettingsPanel.Host {
         }
 
         // Clock and date at the left, the glass pills at the right.
-        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 34);
-        clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 18 : 34);
+        clock.setTypeface(Typeface.create(compact ? "sans-serif-medium" : "sans-serif-light", Typeface.NORMAL));
+        dateText.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 10 : 13);
+        dateText.setLetterSpacing(compact ? 0f : 0.1f);
         topBar.addView(clock);
-        if (showClock && Prefs.dateFormat(ctx) != Prefs.DATE_OFF) {
+        if (compact && showClock && Prefs.dateFormat(ctx) != Prefs.DATE_OFF) {
+            dateText.setVisibility(View.VISIBLE);
+            dateText.setAlpha(1f);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dlp.leftMargin = dp(10);
+            topBar.addView(dateText, dlp);
+        } else if (showClock && Prefs.dateFormat(ctx) != Prefs.DATE_OFF) {
             View rule = new View(ctx);
             barRule = rule;
             rule.setBackgroundColor(0x55FFFFFF);
@@ -1714,8 +1760,8 @@ public class HomeGrid implements SettingsPanel.Host {
         pills.add(barItem(AppModel.SC_SETTINGS, ctx.getString(R.string.bar_app), "settings"));
         for (int i = 0; i < pills.size(); i++) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(PILL_H_DP));
-            if (i > 0) lp.leftMargin = dp(12);
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(compact ? COMPACT_PILL_DP : PILL_H_DP));
+            if (i > 0) lp.leftMargin = dp(compact ? 8 : 12);
             View pill = buildPill(pills.get(i));
             pillsByKey.put(pills.get(i).key(), pill);
             // Nothing above the bar, and no jumping to a tile past either end of it.
@@ -1728,8 +1774,9 @@ public class HomeGrid implements SettingsPanel.Host {
         // The page scrolls below the bar, never behind it, and fades out as it nears it. The
         // padding keeps the first tile well clear of the pills when the page is at the top.
         updateClock();
-        setScrollTop(BAR_H_DP);
-        column.setPadding(dp(MARGIN_DP), dp(28), dp(MARGIN_DP), dp(BOTTOM_DP));
+        setScrollTop(compact ? COMPACT_BAR_DP : BAR_H_DP);
+        column.setPadding(dp(MARGIN_DP), dp(compact ? 8 : 28), dp(MARGIN_DP), dp(BOTTOM_DP));
+        if (compact) scroll.setFadingEdgeLength(dp(8));
     }
 
     /** The bar's height, which the scrolling page starts under. */
@@ -1786,7 +1833,41 @@ public class HomeGrid implements SettingsPanel.Host {
      * focus ring follows the same rounded shape and the fill brightens, so the pill reads
      * as lit from within rather than boxed.
      */
+    /** The compact design's pill: a flat outlined box, words only; the profile's in the accent. */
+    private View buildCompactPill(AppModel.Item it) {
+        final FrameLayout cell = newCell(it);
+        final boolean who = AppModel.SC_PROFILE.equals(it.cls);
+        final int radius = dp(AppModel.cornerDp(ctx));
+        GradientDrawable box = new GradientDrawable();
+        box.setCornerRadius(radius);
+        box.setStroke(dp(1), COMPACT_EDGE);
+        box.setColor(COMPACT_BG);
+        cell.setBackground(box);
+        cell.setForeground(null);
+        final View.OnFocusChangeListener base = cell.getOnFocusChangeListener();
+        cell.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            public void onFocusChange(View v, boolean has) {
+                if (base != null) base.onFocusChange(v, has);
+                if (has && scroll.getScrollY() != 0) scroll.smoothScrollTo(0, 0);
+                cell.setForeground(has ? new HardFocus(dp(2), dp(3), radius, 0, COMPACT_TEXT) : null);
+            }
+        });
+        TextView tv = new TextView(ctx);
+        tv.setText(shortLabel(it));
+        // A filled pill read as the focused one, so the profile is marked by its colour of text only.
+        tv.setTextColor(who ? HardFocus.ACCENT : COMPACT_TEXT);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        if (who) tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tv.setSingleLine(true);
+        tv.setGravity(Gravity.CENTER_VERTICAL);
+        tv.setPadding(dp(10), 0, dp(10), 0);
+        cell.addView(tv, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return cell;
+    }
+
     private View buildPill(AppModel.Item it) {
+        if (compact) return buildCompactPill(it);
         final FrameLayout cell = newCell(it);
         final int radius = dp(PILL_H_DP / 2);
         final GradientDrawable glass = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
@@ -2073,12 +2154,13 @@ public class HomeGrid implements SettingsPanel.Host {
         TextView h = new TextView(ctx);
         h.setText(text);
         paintText(h);
-        h.setTextSize(TypedValue.COMPLEX_UNIT_SP, HEADER_SP);
+        int headSp = compact ? 13 : HEADER_SP;
+        h.setTextSize(TypedValue.COMPLEX_UNIT_SP, headSp);
         h.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         line.addView(h);
         TextView name = new TextView(ctx);
         paintText(name);
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, HEADER_SP);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, headSp);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         name.setGravity(Gravity.END);
@@ -2090,8 +2172,8 @@ public class HomeGrid implements SettingsPanel.Host {
         headerName = name;
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = first ? 0 : dp(HEADER_TOP_DP);
-        lp.bottomMargin = dp(HEADER_BOTTOM_DP);
+        lp.topMargin = first ? 0 : dp(compact ? 14 : HEADER_TOP_DP);
+        lp.bottomMargin = dp(compact ? 6 : HEADER_BOTTOM_DP);
         column.addView(line, lp);
         return line;
     }
@@ -2159,19 +2241,21 @@ public class HomeGrid implements SettingsPanel.Host {
                 row.setClipChildren(false);
                 LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                if (i > 0) rlp.topMargin = dp(GAP_DP);
+                if (i > 0) rlp.topMargin = dp(AppModel.gapDp(ctx));
+                row.setBaselineAligned(false);
                 column.addView(row, rlp);
             }
             // The dock design's one grid mixes banners with the cards of inputs and the like.
             AppModel.Item it = items.get(i);
-            View cell = it.banner != null ? buildTile(it) : buildCard(it);
-            TextView slot = dock ? topTitle : headerName;
+            View cell = it.banner != null ? buildTile(it) : compact ? buildCompactCard(it) : buildCard(it);
+            // Compact writes every name under its tile, so no title line repeats it.
+            TextView slot = compact ? null : dock ? topTitle : headerName;
             if (it.banner != null && slot != null) titleSlots.put(it.key(), slot);
             boolean rowEnd = i % AppModel.columns(ctx) == AppModel.columns(ctx) - 1
                     || i == items.size() - 1;
             stopAt(cell, i % AppModel.columns(ctx) == 0, rowEnd);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, h);
-            if (i % AppModel.columns(ctx) != 0) lp.leftMargin = dp(GAP_DP);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, h + captionHeight(it));
+            if (i % AppModel.columns(ctx) != 0) lp.leftMargin = dp(AppModel.gapDp(ctx));
             row.addView(cell, lp);
         }
     }
@@ -2183,7 +2267,7 @@ public class HomeGrid implements SettingsPanel.Host {
         cell.setFocusable(true);
         cell.setFocusableInTouchMode(true);
         cell.setClipChildren(false);
-        if (dock) {
+        if (dock && !compact) {
             // A rounded outline, so the lifted tile's shadow has the tile's shape.
             cell.setOutlineProvider(new android.view.ViewOutlineProvider() {
                 public void getOutline(View v, android.graphics.Outline o) {
@@ -2196,10 +2280,11 @@ public class HomeGrid implements SettingsPanel.Host {
                 if (has) {
                     focusedCell = v;
                     focusedKey = it.key();
+                    if (it.type == AppModel.TYPE_TITLE) SeenPicks.focused(ctx, Taste.selected(ctx), it.pkg);
                     placeTitle();
                     style(v, true, true);
                     if (v == topTile) keepAtTop();
-                    if (dock) {
+                    if (dock && !compact) {
                         focusedAccent = it.accent;
                         setGlow(it.accent);
                         if (dockKeys.contains(it.key())) {
@@ -2278,6 +2363,7 @@ public class HomeGrid implements SettingsPanel.Host {
         // ran past the bar's edge, which cuts it.
         if (pillsByKey.containsValue(v)) return;
         FrameLayout f = (FrameLayout) v;
+        if (compact) { compactStyle(f, focused); return; }
         if (dock) { dockStyle(f, focused, animate); return; }
         float scale = focused ? FOCUS_SCALE : 1f;
         if (focused) {
@@ -2300,6 +2386,19 @@ public class HomeGrid implements SettingsPanel.Host {
             f.setScaleX(scale);
             f.setScaleY(scale);
         }
+    }
+
+    /** The compact design's focus: border and hard shadow, with nothing growing or moving. */
+    private void compactStyle(FrameLayout f, boolean focused) {
+        TextView name = f.getTag() instanceof TextView ? (TextView) f.getTag() : null;
+        if (focused) {
+            boolean lifted = moving != null && cellsByKey.get(moving) == f;
+            f.setForeground(new HardFocus(dp(lifted ? 3 : 2), dp(4), dp(AppModel.cornerDp(ctx)),
+                    name != null ? dp(CAPTION_DP) : 0, lifted ? MOVE_RING : COMPACT_TEXT));
+        } else {
+            f.setForeground(null);
+        }
+        if (name != null) name.setTextColor(focused ? COMPACT_TEXT : COMPACT_SUB);
     }
 
     /**
@@ -2447,9 +2546,47 @@ public class HomeGrid implements SettingsPanel.Host {
         ImageView img = new ImageView(ctx);
         img.setScaleType(ImageView.ScaleType.FIT_XY);
         img.setImageBitmap(it.banner);
-        cell.addView(img, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        int caption = captionHeight(it);
+        cell.addView(img, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                caption > 0 ? AppModel.cellH(ctx) : ViewGroup.LayoutParams.MATCH_PARENT));
+        if (caption > 0) addCaption(cell, it.label);
         // A banner has no name of its own; the title line names it while it is focused.
+        return cell;
+    }
+
+    /** The room under a tile for its name: in compact, under all but "see more", which says it itself. */
+    private int captionHeight(AppModel.Item it) {
+        return compact && it.type != AppModel.TYPE_MORE ? dp(CAPTION_DP) : 0;
+    }
+
+    /** The compact design's one way of naming a tile: a line under its picture. */
+    private void addCaption(FrameLayout cell, String label) {
+        TextView name = new TextView(ctx);
+        name.setText(label);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        name.setTextColor(COMPACT_SUB);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        name.setGravity(Gravity.BOTTOM);
+        if (look == Backgrounds.PHOTO_LOOK) name.setShadowLayer(dp(4), 0, dp(1), 0xCC000000);
+        cell.addView(name, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(CAPTION_DP), Gravity.BOTTOM));
+        // What the focus leaves outside its border, and the text it brightens.
+        cell.setTag(name);
+    }
+
+    /** A tile with no banner (Amazon Home, an input): one drawn for it, named underneath. */
+    private View buildCompactCard(AppModel.Item it) {
+        FrameLayout cell = newCell(it);
+        // A glyph may be a vector, so it is drawn rather than decoded.
+        Bitmap icon = it.glyph != 0 ? AppModel.drawnGlyph(ctx, it.glyph) : it.icon;
+        ImageView art = new ImageView(ctx);
+        art.setScaleType(ImageView.ScaleType.FIT_XY);
+        art.setImageBitmap(AppModel.labelBanner(ctx, icon, it.label));
+        cell.addView(art, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, AppModel.cellH(ctx)));
+        // An input with something plugged in says so after its name.
+        addCaption(cell, it.connected ? it.label + " · " + ctx.getString(R.string.home_connected) : it.label);
         return cell;
     }
 
@@ -2457,12 +2594,13 @@ public class HomeGrid implements SettingsPanel.Host {
     private View buildCard(AppModel.Item it) {
         FrameLayout cell = newCell(it);
         GradientDrawable card = new GradientDrawable();
-        card.setCornerRadius(dp(8));
+        card.setCornerRadius(dp(AppModel.cornerDp(ctx)));
         boolean textTile = it.type == AppModel.TYPE_INPUT || it.type == AppModel.TYPE_LIVETV;
         // Live TV first: inputs go a quiet grey so only the Live TV tile stands out, and
         // app labels get larger and brighter.
         boolean tvFirst = liveTvFirst();
-        if (dock) card.setColor(look == Backgrounds.PHOTO_LOOK ? 0xA61B1E24 : DOCK_CARD_COLOR);
+        if (compact && look != Backgrounds.PHOTO_LOOK) card.setColor(COMPACT_CARD);
+        else if (dock) card.setColor(look == Backgrounds.PHOTO_LOOK ? 0xA61B1E24 : DOCK_CARD_COLOR);
         else if (textTile) card.setColor(tvFirst ? 0xFF2A333D : 0xFF0E5A63);
         else card.setColor(0xFF033058);
         cell.setBackground(card);
@@ -2476,14 +2614,14 @@ public class HomeGrid implements SettingsPanel.Host {
                 ic.setImageResource(it.glyph);
                 ic.setColorFilter(tvFirst ? 0xFFB4BECA : 0xFFBFE9EE,
                         android.graphics.PorterDuff.Mode.SRC_IN);
-                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(28), dp(28));
-                ilp.bottomMargin = dp(6);
+                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(compact ? 20 : 28), dp(compact ? 20 : 28));
+                ilp.bottomMargin = dp(compact ? 3 : 6);
                 col.addView(ic, ilp);
             }
             TextView tv = new TextView(ctx);
             tv.setText(it.label);
             tv.setTextColor(Color.WHITE);
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 12 : 16);
             tv.setGravity(Gravity.CENTER);
             tv.setSingleLine(true);
             tv.setEllipsize(TextUtils.TruncateAt.END);
@@ -2510,7 +2648,7 @@ public class HomeGrid implements SettingsPanel.Host {
         ic.setScaleType(ImageView.ScaleType.FIT_CENTER);
         if (it.icon != null) ic.setImageBitmap(it.icon);
         // A grid cell is smaller than a card in a row, so the icon leaves room for the name.
-        int isz = dock ? dp(34) : dp(CARD_H_DP) * 62 / 100;
+        int isz = compact ? dp(24) : dock ? dp(34) : dp(CARD_H_DP) * 62 / 100;
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(isz, isz);
         ilp.rightMargin = dp(8);
         row.addView(ic, ilp);
@@ -2518,7 +2656,7 @@ public class HomeGrid implements SettingsPanel.Host {
         TextView tv = new TextView(ctx);
         tv.setText(it.label);
         tv.setTextColor(tvFirst ? 0xFFD5DDE5 : 0xFFA2AFBB);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, tvFirst ? 14 : 12);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 11 : tvFirst ? 14 : 12);
         tv.setMaxLines(2);
         tv.setEllipsize(TextUtils.TruncateAt.END);
         // Both exist from Android 6; Fire OS 5 (Android 5.1) already breaks simply and never

@@ -128,46 +128,4 @@ final class Skeleton {
         ((LinearLayout.LayoutParams) v.getLayoutParams()).topMargin = dp(c, topDp);
         return v;
     }
-
-    /** The shape of a title's page: a few option rows, a heading and a bar of four buttons. */
-    static LinearLayout detail(Context c) {
-        LinearLayout all = new LinearLayout(c);
-        all.setOrientation(LinearLayout.VERTICAL);
-        all.addView(bar(c, 150, 12, 6));
-        for (int i = 0; i < 3; i++) {
-            LinearLayout row = new LinearLayout(c);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(c, 18), dp(c, 12), dp(c, 16), dp(c, 12));
-            row.setMinimumHeight(dp(c, 54));
-            row.setBackground(shape(c, ROW, 12));
-            row.addView(block(c, dp(c, 190), dp(c, 16), 4));
-            View gap = new View(c);
-            row.addView(gap, new LinearLayout.LayoutParams(0, 1, 1f));
-            row.addView(block(c, dp(c, 110), dp(c, 14), 4));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.topMargin = dp(c, 8);
-            all.addView(row, lp);
-        }
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(c, 170), dp(c, 12));
-        hlp.topMargin = dp(c, 30);
-        all.addView(block(c, dp(c, 170), dp(c, 12), 4), hlp);
-        LinearLayout buttons = new LinearLayout(c);
-        buttons.setOrientation(LinearLayout.HORIZONTAL);
-        for (int i = 0; i < 4; i++) {
-            View b = new View(c);
-            b.setBackground(shape(c, ROW, 12));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(c, 82), 1f);
-            lp.leftMargin = dp(c, 3);
-            lp.rightMargin = dp(c, 3);
-            buttons.addView(b, lp);
-        }
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        blp.topMargin = dp(c, 12);
-        all.addView(buttons, blp);
-        pulse(all);
-        return all;
-    }
 }

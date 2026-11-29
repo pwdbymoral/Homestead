@@ -44,6 +44,8 @@ final class Cinemeta {
 
     static final class Title {
         String id = "", name = "", type = "movie", year = "", poster = "", desc = "", runtime = "", trailer = "", country = "";
+        /** Why it was picked for the profile, in a line; "" when nothing says. */
+        String why = "";
         float rating;
         String[] genres = new String[0];
 

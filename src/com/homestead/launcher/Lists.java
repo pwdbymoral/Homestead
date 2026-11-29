@@ -85,10 +85,10 @@ final class Lists {
             Bitmap tile = null;
             if (img.isFile()) {
                 Bitmap src = Recs.decode(img, w);
-                if (src != null) tile = Recs.composeFrom(c, src, name, w, h);
+                if (src != null) tile = Recs.composeFrom(c, src, Prefs.compact(c) ? null : name, w, h);
             }
             if (img.isFile() == false || info == null) missing.add(t);
-            if (tile == null) tile = Recs.plainTile(c, name, w, h);
+            if (tile == null) tile = Recs.plainTile(c, Prefs.compact(c) ? null : name, w, h);
             AppModel.Item it = new AppModel.Item();
             it.type = AppModel.TYPE_TITLE;
             it.pkg = v.id;

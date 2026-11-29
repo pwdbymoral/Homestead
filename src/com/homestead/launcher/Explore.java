@@ -114,6 +114,7 @@ final class Explore {
         private final List<Source> sources = new ArrayList<Source>();
         private final Set<String> seen = new HashSet<String>();
         private boolean done;
+        private ForYou mine;
 
         Pager(Context c, String kind, String genre, String profile, boolean forYou) {
             this.c = c.getApplicationContext();
@@ -121,6 +122,7 @@ final class Explore {
             this.genre = genre;
             this.profile = profile;
             this.forYou = forYou;
+            if (forYou) mine = new ForYou(c, profile, kind, genre);
             boolean seriesOnly = SERIES_ONLY.contains(genre);
             if (kind.equals(MOVIES)) {
                 sources.add(new Source("movie", genre));
@@ -187,8 +189,7 @@ final class Explore {
         }
 
         private boolean rated(String id) {
-            if (profile.equals(Taste.BOTH)) return Taste.vote(c, Taste.VINI, id) != 0 || Taste.vote(c, Taste.LENA, id) != 0;
-            return Taste.vote(c, profile, id) != 0;
+            return Taste.settled(c, profile, id);
         }
 
         /** The next twenty titles or fewer; empty once everything is used up. Throws if the first read fails. */
@@ -198,6 +199,12 @@ final class Explore {
                 local = new ArrayList<Cinemeta.Title>();
                 done = true;
                 return all;
+            }
+            // What the person's own ratings lead to comes first; the popular lists only fill up after it.
+            while (mine != null && queue.size() < BATCH) {
+                List<Cinemeta.Title> got = mine.next();
+                if (got.isEmpty()) mine = null;
+                for (Cinemeta.Title t : got) if (!rated(t.id) && seen.add(t.id)) queue.add(t);
             }
             IOException failure = null;
             boolean any = false;

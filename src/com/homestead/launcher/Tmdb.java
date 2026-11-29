@@ -91,7 +91,7 @@ final class Tmdb {
 
     static boolean available(Context c) { return key(c) != null; }
 
-    private static JSONObject get(Context c, String path) throws IOException {
+    static JSONObject get(Context c, String path) throws IOException {
         String key = key(c);
         if (key == null) throw new IOException("no TMDB key");
         boolean token = key.startsWith("eyJ");

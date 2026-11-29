@@ -138,6 +138,7 @@ final class Recs {
             t.name = o.optString("e");
             t.type = o.optString("t", "movie");
             t.year = o.optString("y");
+            t.why = o.optString("why");
             t.rating = (float) o.optDouble("r", 0);
             JSONArray g = o.optJSONArray("g");
             if (g != null) {
@@ -180,6 +181,7 @@ final class Recs {
             t.name = o.optString("e");
             t.type = o.optString("t", "movie");
             t.year = o.optString("y");
+            t.why = o.optString("why");
             t.rating = (float) o.optDouble("r", 0);
             JSONArray g = o.optJSONArray("g");
             if (g != null) {
@@ -187,7 +189,7 @@ final class Recs {
                 for (int j = 0; j < g.length(); j++) t.genres[j] = g.optString(j);
             }
             String shown = o.optString("n", t.name);
-            Bitmap tile = compose(c, img, shown, w, h, again ? c.getString(R.string.dc_rewatch_badge) : null);
+            Bitmap tile = compose(c, img, Prefs.compact(c) ? null : shown, w, h, again ? c.getString(R.string.dc_rewatch_badge) : null);
             if (tile == null) continue;
             AppModel.Item it = new AppModel.Item();
             it.type = AppModel.TYPE_TITLE;
@@ -201,8 +203,7 @@ final class Recs {
     }
 
     private static boolean rated(Context c, String profile, String id) {
-        if (profile.equals(Taste.BOTH)) return Taste.vote(c, Taste.VINI, id) != 0 || Taste.vote(c, Taste.LENA, id) != 0;
-        return Taste.vote(c, profile, id) != 0;
+        return Taste.settled(c, profile, id);
     }
 
     private static JSONArray read(File f) {
@@ -273,7 +274,7 @@ final class Recs {
         try {
             Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             Canvas cv = new Canvas(out);
-            float r = AppModel.dp(c, 8);
+            float r = AppModel.dp(c, AppModel.cornerDp(c));
             Path clip = new Path();
             clip.addRoundRect(new RectF(0, 0, w, h), r, r, Path.Direction.CW);
             cv.clipPath(clip);
@@ -281,20 +282,23 @@ final class Recs {
             float dw = src.getWidth() * s, dh = src.getHeight() * s;
             cv.drawBitmap(src, null, new RectF((w - dw) / 2f, (h - dh) / 2f, (w + dw) / 2f, (h + dh) / 2f),
                     new Paint(Paint.FILTER_BITMAP_FLAG));
-            Paint fade = new Paint();
-            fade.setShader(new LinearGradient(0, h * 0.42f, 0, h, 0x00000000, 0xE6000000, Shader.TileMode.CLAMP));
-            cv.drawRect(0, 0, w, h, fade);
-            TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-            tp.setColor(0xFFFFFFFF);
-            tp.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            tp.setTextSize(h * 0.115f);
+            // No title: the compact design writes it under the picture instead.
             int pad = Math.round(w * 0.05f);
-            CharSequence fit = TextUtils.ellipsize(title, tp, (w - 2 * pad) * 1.85f, TextUtils.TruncateAt.END);
-            StaticLayout lay = new StaticLayout(fit, tp, w - 2 * pad, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, false);
-            cv.save();
-            cv.translate(pad, h - pad * 0.7f - lay.getHeight());
-            lay.draw(cv);
-            cv.restore();
+            if (title != null) {
+                Paint fade = new Paint();
+                fade.setShader(new LinearGradient(0, h * 0.42f, 0, h, 0x00000000, 0xE6000000, Shader.TileMode.CLAMP));
+                cv.drawRect(0, 0, w, h, fade);
+                TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+                tp.setColor(0xFFFFFFFF);
+                tp.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                tp.setTextSize(h * 0.115f);
+                CharSequence fit = TextUtils.ellipsize(title, tp, (w - 2 * pad) * 1.85f, TextUtils.TruncateAt.END);
+                StaticLayout lay = new StaticLayout(fit, tp, w - 2 * pad, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, false);
+                cv.save();
+                cv.translate(pad, h - pad * 0.7f - lay.getHeight());
+                lay.draw(cv);
+                cv.restore();
+            }
             if (badge != null) {
                 TextPaint bp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
                 bp.setColor(0xFF2A1F00);
@@ -326,6 +330,11 @@ final class Recs {
         it.label = c.getString(R.string.dc_more_tile);
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(b);
+        if (Prefs.compact(c)) {
+            compactMore(c, cv, it.label, w, h);
+            it.banner = b;
+            return it;
+        }
         float r = AppModel.dp(c, 8);
         Path clip = new Path();
         clip.addRoundRect(new RectF(0, 0, w, h), r, r, Path.Direction.CW);
@@ -355,6 +364,22 @@ final class Recs {
         return it;
     }
 
+    /** The compact design's "see more": an outline and the words, nothing filled in. */
+    private static void compactMore(Context c, Canvas cv, String label, int w, int h) {
+        float r = AppModel.dp(c, AppModel.cornerDp(c)), line = AppModel.dp(c, 1);
+        Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
+        edge.setStyle(Paint.Style.STROKE);
+        edge.setStrokeWidth(line);
+        edge.setColor(0xFF55555F);
+        cv.drawRoundRect(new RectF(line / 2f, line / 2f, w - line / 2f, h - line / 2f), r, r, edge);
+        TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        tp.setColor(0xFFF4F4F0);
+        tp.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tp.setTextSize(h * 0.15f);
+        tp.setTextAlign(Paint.Align.CENTER);
+        cv.drawText(label, w / 2f, h / 2f - (tp.ascent() + tp.descent()) / 2f, tp);
+    }
+
     // ------------------------------------------------------------------ refreshing
 
     /**
@@ -380,7 +405,7 @@ final class Recs {
         });
     }
 
-    private static boolean build(final Context c, String profile) throws Exception {
+    private static List<Cinemeta.Title> byGenre(final Context c, String profile) {
         List<String> genres = Taste.topGenres(c, profile, 3);
         // The picks differ from one day to the next: another stretch of each list, and one genre
         // the person has not rated much, so the taste does not close in on itself.
@@ -409,7 +434,7 @@ final class Recs {
         for (Future<List<Cinemeta.Title>> f : jobs) {
             try { pool.addAll(f.get()); } catch (Exception ignored) { }
         }
-        if (pool.isEmpty()) return false;
+        if (pool.isEmpty()) return pool;
         List<Cinemeta.Title> ranked = DiscoverPanel.alternate(Taste.rank(c, profile, pool));
         if (ranked.size() > KEEP) ranked = new ArrayList<Cinemeta.Title>(ranked.subList(0, KEEP));
         // One title of the genre off the beaten path, in fourth place.
@@ -422,6 +447,19 @@ final class Recs {
             if (!there) ranked.add(Math.min(3, ranked.size()), t);
             break;
         }
+        return ranked;
+    }
+
+    private static boolean build(final Context c, String profile) throws Exception {
+        List<Cinemeta.Title> ranked = new ForYou(c, profile, Explore.ALL, "").next();
+        if (ranked.size() < KEEP) {
+            // Few ratings, or no TMDB key: the genre lists fill up the row.
+            Set<String> have = new HashSet<String>();
+            for (Cinemeta.Title t : ranked) have.add(t.id);
+            for (Cinemeta.Title t : byGenre(c, profile)) if (have.add(t.id)) ranked.add(t);
+        }
+        if (ranked.isEmpty()) return false;
+        if (ranked.size() > KEEP) ranked = new ArrayList<Cinemeta.Title>(ranked.subList(0, KEEP));
         // A title loved at least six months ago comes back as a pick, marked, in third place.
         final Set<String> again = new HashSet<String>();
         List<Taste.Vote> due = Taste.rewatchDue(c, profile, 180L * 24L * 3600L * 1000L);
@@ -463,7 +501,7 @@ final class Recs {
             synchronized (names) { pt = names.get(t.id); }
             a.put(new JSONObject().put("i", t.id).put("e", t.name).put("n", pt == null ? t.name : pt)
                     .put("t", t.type).put("y", t.year).put("r", (double) t.rating).put("g", g)
-                    .put("w", again.contains(t.id) ? 1 : 0));
+                    .put("why", t.why).put("w", again.contains(t.id) ? 1 : 0));
             keep.add(t.id);
         }
         if (a.length() == 0) return false;

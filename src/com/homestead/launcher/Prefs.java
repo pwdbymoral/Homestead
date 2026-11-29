@@ -329,10 +329,13 @@ public final class Prefs {
     /** The home screen's layout: the sections, or the dock design from PR #27. */
     public static final int DESIGN_CLASSIC = 0;
     public static final int DESIGN_DOCK = 1;
+    /** The dock's order of rows, drawn small and flat: more on a screen, no band, no zoom. */
+    public static final int DESIGN_COMPACT = 2;
     public static int design(Context c) { return sp(c).getInt("home_design", DESIGN_CLASSIC); }
     public static void setDesign(Context c, int v) { sp(c).edit().putInt("home_design", v).apply(); }
-    /** The dock layout is what the home screen draws: Dock chosen, and not Simple mode. */
-    public static boolean dockLayout(Context c) { return design(c) == DESIGN_DOCK && !simpleMode(c); }
+    /** The dock's layout is what the home screen draws: Dock or Compact chosen, and not Simple mode. */
+    public static boolean dockLayout(Context c) { return design(c) != DESIGN_CLASSIC && !simpleMode(c); }
+    public static boolean compact(Context c) { return design(c) == DESIGN_COMPACT && !simpleMode(c); }
 
     /** The dock's tile size, 0 (small) to 3 (extra large); medium by default. */
     public static int dockSize(Context c) {

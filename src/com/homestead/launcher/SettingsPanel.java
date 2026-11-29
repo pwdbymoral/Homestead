@@ -211,7 +211,7 @@ public final class SettingsPanel {
 
         // The design first: it decides what the rest of the page means. Dock size shows
         // only with Dock; Row order (further down) keeps one order per design.
-        final int[] designs = { R.string.opt_design_classic, R.string.opt_design_dock };
+        final int[] designs = { R.string.opt_design_classic, R.string.opt_design_dock, R.string.opt_design_compact };
         final int[] sizes = { R.string.opt_dock_s, R.string.opt_dock_m, R.string.opt_dock_l, R.string.opt_dock_xl };
         final Panel.Row[] orderRow = new Panel.Row[1];
         final Panel.Row design = p.addRow(c.getString(R.string.opt_design),
@@ -226,6 +226,9 @@ public final class SettingsPanel {
                 design.setValue(c.getString(designs[n]));
                 dockSize.cell.setVisibility(n == Prefs.DESIGN_DOCK ? View.VISIBLE : View.GONE);
                 if (orderRow[0] != null) orderRow[0].setValue(orderSummary(c));
+                // The banners are drawn for a design (size, corners, names), so draw them again.
+                AppModel.invalidateMetrics();
+                AppModel.reload(c);
                 host.rebuildGrid();
                 changed.run();
             }
@@ -283,6 +286,7 @@ public final class SettingsPanel {
                 Prefs.setColumns(c, n);
                 cols.setValue(String.valueOf(n));
                 AppModel.invalidateMetrics();
+                AppModel.reload(c);
                 host.rebuildGrid();
                 changed.run();
             }

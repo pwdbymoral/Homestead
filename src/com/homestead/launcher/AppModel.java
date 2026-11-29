@@ -120,6 +120,10 @@ public final class AppModel {
     private static final int ICON_PX = 96;
     private static final int CORNER_DP = 8;
 
+    /** The space between tiles of the grid, and the rounding of their corners. */
+    static int gapDp(Context c) { return Prefs.compact(c) ? 10 : GAP_DP; }
+    static int cornerDp(Context c) { return Prefs.compact(c) ? 3 : CORNER_DP; }
+
     public static class Item {
         public int type;
         public String pkg;
@@ -210,7 +214,7 @@ public final class AppModel {
         if (cellW > 0) return;
         DisplayMetrics dm = c.getResources().getDisplayMetrics();
         int margin = dp(c, MARGIN_DP);
-        int gap = dp(c, GAP_DP);
+        int gap = dp(c, gapDp(c));
         int cols = Prefs.columns(c);
         cellW = (dm.widthPixels - 2 * margin - (cols - 1) * gap) / cols;
         if (cellW <= 0) cellW = dp(c, 136);
@@ -341,12 +345,24 @@ public final class AppModel {
                     // Android's green robot means the app has no icon: a letter on a colour reads better.
                     if (isDefaultIcon(pm, ic)) ic = letterIcon(a.label, a.pkg);
                     if (wide) {
-                        a.banner = iconTile(c, ic, cellW, cellH);
+                        // Compact draws a banner only for a plain icon; art that already fills
+                        // a tile is kept as the other designs show it.
+                        Bitmap shape = Prefs.compact(c) ? toBitmap(c, ic, 2 * cellW, 2 * cellH, false) : null;
+                        a.banner = shape != null && !fillsTile(shape)
+                                ? labelBanner(c, shape, a.label)
+                                : iconTile(c, ic, cellW, cellH);
                         if (a.banner != null) a.accent = dominantColor(a.banner);
                     } else {
                         a.icon = toBitmap(c, ic, ICON_PX, ICON_PX, false);
                     }
                     ic = null;
+                }
+                if (Prefs.compact(c) && wide) {
+                    Bitmap fixed = compactException(c, pm, ri.activityInfo, a.label);
+                    if (fixed != null) {
+                        a.banner = fixed;
+                        a.accent = dominantColor(fixed);
+                    }
                 }
                 ITEMS.add(a);
             }
@@ -491,6 +507,7 @@ public final class AppModel {
         List<String> parts = new ArrayList<String>();
         // The dock design names its tiles on their art, so a change of design redraws it.
         parts.add("dock:" + Prefs.dockLayout(c));
+        parts.add("compact:" + Prefs.compact(c));
         try {
             PackageManager pm = c.getPackageManager();
             String[] cats = { Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER };
@@ -688,7 +705,7 @@ public final class AppModel {
             Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             Canvas cv = new Canvas(bmp);
             Path clip = new Path();
-            float r = dp(c, CORNER_DP);
+            float r = dp(c, cornerDp(c));
             clip.addRoundRect(new RectF(0, 0, w, h), r, r, Path.Direction.CW);
             cv.clipPath(clip);
             Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -742,6 +759,147 @@ public final class AppModel {
         }
     }
 
+    /**
+     * A few apps whose own art does not work as a compact tile, as seen on a Fire TV Stick;
+     * nothing in a picture says so reliably, so they are listed by name. Null for every other
+     * app, which keeps the art it brings.
+     */
+    private static Bitmap compactException(Context c, PackageManager pm, ActivityInfo app, String label) {
+        try {
+            String pkg = app.packageName;
+            // Art with no words on it: the model with the icon and the name instead.
+            if ("com.amazon.audiohome".equals(pkg)) {
+                return labelBanner(c, toBitmap(c, app.loadIcon(pm), 2 * cellH, 2 * cellH, false), label);
+            }
+            // Nothing usable to show (one ships Android's placeholder robot as its icon, the
+            // other art that arrives already cut): the model with the name alone.
+            if ("com.amazon.firetv.troubleshooting".equals(pkg) || "com.amazon.minitv.android.app".equals(pkg)) {
+                return labelBanner(c, null, label);
+            }
+            // Art that stops short of the tile's sides.
+            if ("com.amazon.shoptv.firetv.client".equals(pkg)) {
+                Drawable art = app.loadBanner(pm);
+                if (art == null) art = app.loadIcon(pm);
+                return wholeOnItsColour(c, toBitmap(c, art, 2 * cellW, 2 * cellH, false));
+            }
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
+    /** A picture whole, as large as fits, on a tile painted in the colour at its own side. */
+    private static Bitmap wholeOnItsColour(Context c, Bitmap art) {
+        if (art == null) return null;
+        int w = cellW, h = cellH, iw = art.getWidth(), ih = art.getHeight();
+        int[] px = new int[iw * ih];
+        art.getPixels(px, 0, iw, 0, 0, iw, ih);
+        Rect from = opaqueBounds(px, iw, ih);
+        // A little in from the edge, past the soft pixels of a rounded corner.
+        int side = px[from.centerY() * iw + Math.min(iw - 1, from.left + Math.max(1, from.width() / 40))];
+        Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(out);
+        Path clip = new Path();
+        float r = dp(c, cornerDp(c));
+        clip.addRoundRect(new RectF(0, 0, w, h), r, r, Path.Direction.CW);
+        cv.clipPath(clip);
+        cv.drawColor(side | 0xFF000000);
+        float s = Math.min((float) w / from.width(), (float) h / from.height());
+        float dw = from.width() * s, dh = from.height() * s;
+        cv.drawBitmap(art, from, new RectF((w - dw) / 2f, (h - dh) / 2f, (w + dw) / 2f, (h + dh) / 2f),
+                new Paint(Paint.FILTER_BITMAP_FLAG));
+        art.recycle();
+        return out;
+    }
+
+    /** Whether an "icon" is really tile art: a wide picture, or one painted to its side edge. */
+    private static boolean fillsTile(Bitmap b) {
+        return b.getWidth() >= b.getHeight() * 1.4f || (b.getPixel(1, b.getHeight() / 2) >>> 24) >= 0x80;
+    }
+
+    /** A glyph of the app's own as a bitmap, for a banner to draw it. */
+    static Bitmap drawnGlyph(Context c, int res) {
+        return toBitmap(c, drawable(c, res), 192, 192, false);
+    }
+
+    /**
+     * The compact design's banner for what ships none: the icon and the name side by side on a
+     * flat ground, a dark shade of the icon's own colour. One model for every such tile, with
+     * the icon in a box of one size whatever empty margin it ships with.
+     */
+    static Bitmap labelBanner(Context c, Bitmap icon, String label) {
+        metrics(c);
+        int w = cellW, h = cellH;
+        try {
+            Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas cv = new Canvas(out);
+            Path clip = new Path();
+            float r = dp(c, cornerDp(c));
+            clip.addRoundRect(new RectF(0, 0, w, h), r, r, Path.Direction.CW);
+            cv.clipPath(clip);
+            int tone = icon == null ? 0 : dominantColor(icon);
+            if (tone == 0) {
+                cv.drawColor(0xFF2E3440);
+            } else {
+                float[] hsv = new float[3];
+                android.graphics.Color.colorToHSV(tone, hsv);
+                hsv[1] = Math.min(hsv[1], 0.7f);
+                hsv[2] = 0.32f;
+                cv.drawColor(android.graphics.Color.HSVToColor(hsv));
+            }
+            int pad = Math.round(w * 0.07f), gap = Math.round(w * 0.05f);
+            int box = icon == null ? 0 : Math.round(h * 0.48f);
+            android.text.TextPaint tp = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
+            tp.setColor(0xFFFFFFFF);
+            tp.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+            tp.setTextSize(h * 0.16f);
+            int room = w - 2 * pad - (box == 0 ? 0 : box + gap);
+            // As wide as the name needs, up to the room there is; a long one takes two lines.
+            int textW = icon == null ? room
+                    : Math.max(1, Math.min(room, (int) Math.ceil(tp.measureText(label))));
+            android.text.Layout.Alignment align = icon == null
+                    ? android.text.Layout.Alignment.ALIGN_CENTER : android.text.Layout.Alignment.ALIGN_NORMAL;
+            android.text.StaticLayout name = new android.text.StaticLayout(label, tp, textW,
+                    align, 1f, 0f, false);
+            if (name.getLineCount() > 3) {
+                // Still too long: the third line takes what is left, cut with an ellipsis.
+                int from = name.getLineStart(2);
+                CharSequence last = android.text.TextUtils.ellipsize(label.substring(from), tp, textW,
+                        android.text.TextUtils.TruncateAt.END);
+                name = new android.text.StaticLayout(label.substring(0, from) + last, tp, textW,
+                        align, 1f, 0f, false);
+            }
+            int lines = Math.min(3, name.getLineCount());
+            // Beside an icon, what is centred is what is drawn: a wrapped name's lines are
+            // often much narrower than the room they were laid out in.
+            float shown = textW;
+            if (icon != null) {
+                shown = 0;
+                for (int i = 0; i < lines; i++) shown = Math.max(shown, name.getLineWidth(i));
+            }
+            float left = (w - shown - (box == 0 ? 0 : box + gap)) / 2f;
+            if (icon != null) {
+                int iw = icon.getWidth(), ih = icon.getHeight();
+                int[] px = new int[iw * ih];
+                icon.getPixels(px, 0, iw, 0, 0, iw, ih);
+                Rect art = opaqueBounds(px, iw, ih);
+                if (art.width() <= 0 || art.height() <= 0) art.set(0, 0, iw, ih);
+                float s = Math.min((float) box / art.width(), (float) box / art.height());
+                float dw = art.width() * s, dh = art.height() * s;
+                float x = left + (box - dw) / 2f, y = (h - dh) / 2f;
+                cv.drawBitmap(icon, art, new RectF(x, y, x + dw, y + dh), new Paint(Paint.FILTER_BITMAP_FLAG));
+                left += box + gap;
+            }
+            int textH = name.getLineBottom(lines - 1);
+            cv.save();
+            cv.translate(left, (h - textH) / 2f);
+            cv.clipRect(0, 0, textW, textH);
+            name.draw(cv);
+            cv.restore();
+            return out;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     /** The icon whole, as large as fits, centred. */
     private static void drawFitted(Canvas cv, Bitmap icon, int w, int h, Paint p) {
         float k = Math.min((float) h / icon.getHeight(), (float) w / icon.getWidth());
@@ -789,7 +947,7 @@ public final class AppModel {
             Canvas cv = new Canvas(bmp);
             if (round) {
                 Path clip = new Path();
-                float r = dp(c, CORNER_DP);
+                float r = dp(c, cornerDp(c));
                 clip.addRoundRect(new RectF(0, 0, tw, th), r, r, Path.Direction.CW);
                 cv.clipPath(clip);
             }
@@ -850,7 +1008,7 @@ public final class AppModel {
             Bitmap out = Bitmap.createBitmap(cellW, cellH, Bitmap.Config.ARGB_8888);
             Canvas cv = new Canvas(out);
             Path clip = new Path();
-            float r = dp(c, CORNER_DP);
+            float r = dp(c, cornerDp(c));
             clip.addRoundRect(new RectF(0, 0, cellW, cellH), r, r, Path.Direction.CW);
             cv.clipPath(clip);
             Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -865,7 +1023,7 @@ public final class AppModel {
                 int l = (cellW - dw) / 2, t = (cellH - dh) / 2;
                 cv.drawBitmap(b, null, new Rect(l, t, l + dw, t + dh), p);
             }
-            if (label != null && Prefs.dockLayout(c)) nameOn(cv, label, cellW, cellH);
+            if (label != null && Prefs.dockLayout(c) && !Prefs.compact(c)) nameOn(cv, label, cellW, cellH);
             return out;
         } catch (Throwable t) {
             return b;

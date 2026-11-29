@@ -33,7 +33,7 @@ import java.util.Random;
  * worked out from the genres of what they rated, and candidates are ordered by it.
  *
  * Everything is a few kilobytes of JSON in the "taste" preference file, which Backup saves
- * with the rest. Nothing leaves the TV.
+ * with the rest. The ratings stay on the TV; ForYou asks TMDB about the titles rated, not how.
  *
  * The idea (per-person ratings, a taste per genre, and a "together" view that avoids what
  * either dislikes) follows Pixel-TV's ViewerProfiles (MIT); the scoring here is simpler.
@@ -157,9 +157,13 @@ final class Taste {
                 if (cur == 0 || cur == WATCHED || cur == rating || rating == WATCHED) rate(c, p, t, rating);
             }
             removeLater(c, BOTH, t.id);
+            removeLater(c, HIDDEN + BOTH, t.id);
             return;
         }
-        if (rating != 0) removeLater(c, profile, t.id);
+        if (rating != 0) {
+            removeLater(c, profile, t.id);
+            removeLater(c, HIDDEN + profile, t.id);
+        }
         JSONObject p = of(c, profile);
         try {
             JSONObject old = p.optJSONObject(t.id);
@@ -187,6 +191,8 @@ final class Taste {
     // ------------------------------------------------------------------ watch later
 
     private static final String K_LATER = "later";
+    /** The hidden titles of a profile are kept beside its watch-later list, under this prefix. */
+    private static final String HIDDEN = "hidden:";
 
     private static synchronized JSONObject laterRoot(Context c) {
         if (laterData == null) {
@@ -238,6 +244,7 @@ final class Taste {
     static synchronized void setLater(Context c, String profile, Cinemeta.Title t, boolean on) {
         JSONObject p = laterOf(c, profile);
         try {
+            if (on) removeLater(c, HIDDEN + profile, t.id);
             if (!on) {
                 p.remove(t.id);
             } else if (!p.has(t.id)) {
@@ -259,6 +266,26 @@ final class Taste {
             changed = true;
             saveLater(c);
         }
+    }
+
+    /** Whether a profile is not interested in a title: it leaves the picks and says nothing of taste. */
+    static synchronized boolean isHidden(Context c, String profile, String id) {
+        return isLater(c, HIDDEN + profile, id);
+    }
+
+    static synchronized void setHidden(Context c, String profile, Cinemeta.Title t, boolean on) {
+        if (on) removeLater(c, profile, t.id);
+        setLater(c, HIDDEN + profile, t, on);
+    }
+
+    static synchronized List<Vote> hidden(Context c, String profile) {
+        return later(c, HIDDEN + profile);
+    }
+
+    /** Whether a title is no pick for a profile: rated (by either, for "Juntos") or hidden. */
+    static synchronized boolean settled(Context c, String profile, String id) {
+        if (isHidden(c, profile, id)) return true;
+        return profile.equals(BOTH) ? vote(c, VINI, id) != 0 || vote(c, LENA, id) != 0 : vote(c, profile, id) != 0;
     }
 
     /** What a profile marked to watch later, newest first. */
@@ -390,7 +417,7 @@ final class Taste {
 
     /**
      * Orders candidates for a profile, leaving out what was already rated. "Juntos" takes the
-     * mean of both tastes pulled toward the lower one, so nothing either of them would
+     * mean of both tastes pulled well toward the lower one, so nothing either of them would
      * dislike comes first. Ties are broken with a daily shuffle, so the list does not stay put.
      */
     static synchronized List<Cinemeta.Title> rank(Context c, String profile, List<Cinemeta.Title> pool) {
@@ -402,16 +429,13 @@ final class Taste {
         List<Cinemeta.Title> out = new ArrayList<Cinemeta.Title>();
         for (Cinemeta.Title t : pool) {
             if (scored.containsKey(t.id)) continue;
-            boolean rated = profile.equals(BOTH)
-                    ? vote(c, VINI, t.id) != 0 || vote(c, LENA, t.id) != 0
-                    : vote(c, profile, t.id) != 0;
-            if (rated || isLater(c, profile, t.id)) continue;
+            if (settled(c, profile, t.id) || isLater(c, profile, t.id)) continue;
             double s;
             if (b == null) {
                 s = score(t, a);
             } else {
                 double sa = score(t, a), sb = score(t, b);
-                s = 0.5 * ((sa + sb) / 2) + 0.5 * Math.min(sa, sb);
+                s = ForYou.blend(new double[] {sa, sb});
             }
             scored.put(t.id, s + (rnd.nextDouble() - 0.5) * 0.08);
             out.add(t);

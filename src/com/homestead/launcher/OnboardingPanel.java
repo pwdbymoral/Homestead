@@ -944,8 +944,8 @@ public final class OnboardingPanel {
     private void buildDesign() {
         header(stepTag(), s(R.string.onb_design_title), s(R.string.onb_design_body));
 
-        final int[] names = { R.string.opt_design_classic, R.string.opt_design_dock };
-        final int[] descs = { R.string.onb_design_classic, R.string.onb_design_dock };
+        final int[] names = { R.string.opt_design_classic, R.string.opt_design_dock, R.string.opt_design_compact };
+        final int[] descs = { R.string.onb_design_classic, R.string.onb_design_dock, R.string.onb_design_compact };
         final TextView[] radios = new TextView[names.length];
         final View size = dockSizeRow();
         final Runnable paint = new Runnable() {
@@ -959,11 +959,13 @@ public final class OnboardingPanel {
         for (int i = 0; i < names.length; i++) {
             final int design = i;
             radios[i] = radio();
-            View card = optionCard(new LayoutGlyph(i == Prefs.DESIGN_DOCK), s(names[i]), s(descs[i]),
+            View card = optionCard(new LayoutGlyph(i != Prefs.DESIGN_CLASSIC), s(names[i]), s(descs[i]),
                     radios[i], new Runnable() {
                 public void run() {
                     if (Prefs.design(c) == design) return;
                     Prefs.setDesign(c, design);
+                    AppModel.invalidateMetrics();
+                    AppModel.reload(c);
                     host.rebuildGrid();
                     paint.run();
                 }

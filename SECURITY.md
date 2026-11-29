@@ -51,8 +51,10 @@ The app has these network behaviours, and no others:
     (the genres asked for are, indirectly, the ones a profile likes most), and picture downloads.
   - `apis.justwatch.com` (unofficial) and `api.themoviedb.org` (only with a key you save in
     `/sdcard/Homestead/tmdb-key.txt`): a title's name and IMDb id, to learn where it is shown and
-    its Portuguese text. Nothing about the TV or the person is sent beyond what any HTTPS request
+    its Portuguese text. For the picks, `api.themoviedb.org` is also asked for the titles similar
+    to those a profile rated: it sees which titles are asked about, not the ratings. Nothing about the TV or the person is sent beyond what any HTTPS request
     carries (the address and the client name "Homestead").
+  Which picks had the focus, and on how many days, is kept on the TV for three weeks, outside the settings backup.
   Your ratings, lists and searches stay on the TV, except that they are part of the settings
   backup below.
 

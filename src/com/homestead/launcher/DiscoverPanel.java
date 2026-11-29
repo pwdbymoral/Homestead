@@ -98,6 +98,9 @@ final class DiscoverPanel {
                 public void run() { host.showPanel(ratedPanel(c, host, prof).root); }
             }).opens().setHelp(c.getString(R.string.dc_rated_help));
         }
+        p.addRow(c.getString(R.string.dc_hidden), String.valueOf(Taste.hidden(c, prof).size()), new Runnable() {
+            public void run() { host.showPanel(hiddenPanel(c, host, prof).root); }
+        }).opens().setHelp(c.getString(R.string.dc_hidden_help));
         p.addRow(c.getString(R.string.dc_home_picks), c.getString(Prefs.homePicks(c) ? R.string.dc_on : R.string.dc_off), new Runnable() {
             public void run() {
                 Prefs.setHomePicks(c, !Prefs.homePicks(c));
@@ -127,9 +130,9 @@ final class DiscoverPanel {
     // ------------------------------------------------------------------ helpers
 
     /** A page held while an answer is on its way: a skeleton of what will replace it. */
-    private static Panel waiting(final Context c, final SettingsPanel.Host host, String title, boolean detail) {
+    private static Panel waiting(final Context c, final SettingsPanel.Host host, String title) {
         Panel p = new Panel(c, title, null);
-        p.addCustom(detail ? Skeleton.detail(c) : Skeleton.listRows(c, 6), 4, 8);
+        p.addCustom(Skeleton.listRows(c, 6), 4, 8);
         p.addRow(c.getString(R.string.set_back), "", new Runnable() {
             public void run() { host.closePanel(); }
         });
@@ -280,7 +283,7 @@ final class DiscoverPanel {
 
     private static void runSearch(final Context c, final SettingsPanel.Host host, final String q) {
         Taste.addSearch(c, q);
-        final Panel wait = waiting(c, host, c.getString(R.string.dc_search), false);
+        final Panel wait = waiting(c, host, c.getString(R.string.dc_search));
         host.replacePanel(wait.root);
         WORK.execute(new Runnable() {
             public void run() {
@@ -304,31 +307,37 @@ final class DiscoverPanel {
 
     private static void openRecs(final Context c, final SettingsPanel.Host host) {
         final String prof = Taste.selected(c);
-        final Panel wait = waiting(c, host, c.getString(R.string.dc_recs, name(c, prof)), false);
+        final Panel wait = waiting(c, host, c.getString(R.string.dc_recs, name(c, prof)));
         host.showPanel(wait.root);
         WORK.execute(new Runnable() {
             public void run() {
-                List<String> genres = Taste.topGenres(c, prof, 3);
-                List<Future<List<Cinemeta.Title>>> jobs = new ArrayList<Future<List<Cinemeta.Title>>>();
-                for (final String type : new String[] {"movie", "series"}) {
-                    for (final String g : genres) {
-                        jobs.add(FETCH.submit(new Callable<List<Cinemeta.Title>>() {
-                            public List<Cinemeta.Title> call() throws Exception { return Cinemeta.top(c, type, g); }
-                        }));
+                List<Cinemeta.Title> ranked = new ForYou(c, prof, Explore.ALL, "").next();
+                boolean offline = false;
+                if (ranked.isEmpty()) {
+                    List<String> genres = Taste.topGenres(c, prof, 3);
+                    List<Future<List<Cinemeta.Title>>> jobs = new ArrayList<Future<List<Cinemeta.Title>>>();
+                    for (final String type : new String[] {"movie", "series"}) {
+                        for (final String g : genres) {
+                            jobs.add(FETCH.submit(new Callable<List<Cinemeta.Title>>() {
+                                public List<Cinemeta.Title> call() throws Exception { return Cinemeta.top(c, type, g); }
+                            }));
+                        }
                     }
+                    List<Cinemeta.Title> pool = new ArrayList<Cinemeta.Title>();
+                    int failed = 0;
+                    for (Future<List<Cinemeta.Title>> f : jobs) {
+                        try { pool.addAll(f.get()); } catch (Exception e) { failed++; }
+                    }
+                    offline = pool.isEmpty() && failed > 0;
+                    ranked = alternate(Taste.rank(c, prof, pool));
                 }
-                List<Cinemeta.Title> pool = new ArrayList<Cinemeta.Title>();
-                int failed = 0;
-                for (Future<List<Cinemeta.Title>> f : jobs) {
-                    try { pool.addAll(f.get()); } catch (Exception e) { failed++; }
-                }
-                final boolean offline = pool.isEmpty() && failed > 0;
-                final List<Cinemeta.Title> ranked = alternate(Taste.rank(c, prof, pool));
+                final List<Cinemeta.Title> shown = ranked;
+                final boolean failedAll = offline;
                 prefetch(c, ranked);
                 UI.post(new Runnable() {
                     public void run() {
                         if (!wanted(wait)) return;
-                        host.replacePanel(recsPanel(c, host, prof, ranked, offline).root);
+                        host.replacePanel(recsPanel(c, host, prof, shown, failedAll).root);
                     }
                 });
             }
@@ -369,7 +378,7 @@ final class DiscoverPanel {
 
     // ------------------------------------------------------------------ what was rated
 
-    private static String ratingLabel(Context c, int r) {
+    static String ratingLabel(Context c, int r) {
         return c.getString(r == Taste.LOVE ? R.string.dc_love : r == Taste.LIKE ? R.string.dc_like
                 : r == Taste.WATCHED ? R.string.dc_seen : R.string.dc_dislike);
     }
@@ -394,36 +403,109 @@ final class DiscoverPanel {
         return p;
     }
 
-    // ------------------------------------------------------------------ one title
+    /** What a profile said it is not interested in; selecting one brings it back. */
+    private static Panel hiddenPanel(final Context c, final SettingsPanel.Host host, final String prof) {
+        Panel p = new Panel(c, c.getString(R.string.dc_hidden), c.getString(R.string.dc_hidden_help));
+        List<Taste.Vote> all = Taste.hidden(c, prof);
+        if (all.isEmpty()) p.addText(c.getString(R.string.dc_hidden_none));
+        for (Taste.Vote v : all) {
+            final Cinemeta.Title t = Lists.toTitle(v);
+            p.addRow(shownName(t), c.getString(R.string.dc_unhide), new Runnable() {
+                public void run() {
+                    Taste.setHidden(c, prof, t, false);
+                    host.replacePanel(hiddenPanel(c, host, prof).root);
+                }
+            });
+        }
+        p.addRow(c.getString(R.string.set_back), "", new Runnable() {
+            public void run() { host.closePanel(); }
+        });
+        return p;
+    }
 
-    private static void openDetail(final Context c, final SettingsPanel.Host host, final Cinemeta.Title base) {
-        final Panel wait = waiting(c, host, label(base), true);
-        host.showPanel(wait.root);
-        WORK.execute(new Runnable() {
+    static String shownName(Cinemeta.Title t) {
+        Where.Info i = Where.cachedInfo(t.id);
+        return i != null && !i.title.isEmpty() ? i.title : t.name;
+    }
+
+    // ------------------------------------------------------------------ the menu of a title
+
+    /** Menu on a title: rate it, keep it for later, see the trailer or hide it, over the page it is on. */
+    static void showMenu(final Context c, final SettingsPanel.Host host, final Cinemeta.Title t, final Runnable after) {
+        Where.load(c);
+        final String prof = Taste.selected(c), name = shownName(t);
+        final int now = Taste.vote(c, prof, t.id);
+        final Panel p = new Panel(c, name, t.year.isEmpty() ? null : t.year, Panel.SHEET);
+        for (final int mark : new int[] {Taste.LOVE, Taste.LIKE, Taste.NO, Taste.WATCHED}) {
+            final boolean on = mark == Taste.WATCHED ? Taste.seen(c, prof, t.id) : now == mark;
+            menuRow(c, p, host, ratingLabel(c, mark), on, after, new Runnable() {
+                public void run() {
+                    if (!on) Taste.rate(c, prof, t, mark);
+                    // "Watched" kept beside a rating is not undone here: that would drop the rating.
+                    else if (now == mark) Taste.rate(c, prof, t, 0);
+                }
+            });
+        }
+        final boolean later = Taste.isLater(c, prof, t.id);
+        menuRow(c, p, host, c.getString(R.string.dc_later), later, after, new Runnable() {
+            public void run() { Taste.setLater(c, prof, t, !later); }
+        });
+        if (Where.installed(c, Where.YOUTUBE_PKG)) {
+            p.addRow(c.getString(R.string.dc_trailer), "", new Runnable() {
+                public void run() {
+                    host.closePanel();
+                    trailer(c, t, name);
+                }
+            });
+        }
+        // A rated title is out of the picks already.
+        if (now == 0) {
+            menuRow(c, p, host, c.getString(R.string.dc_hide), false, after, new Runnable() {
+                public void run() { Taste.setHidden(c, prof, t, true); }
+            }).setHelp(c.getString(R.string.dc_hide_help));
+        }
+        p.addRow(c.getString(R.string.set_close), "", new Runnable() {
+            public void run() { host.closePanel(); }
+        });
+        host.showPanel(p.root);
+    }
+
+    /** Opens a title's trailer, looking its id up first: YouTube on the TV opens a search link on its home page. */
+    static void trailer(final Context c, final Cinemeta.Title t, final String name) {
+        FETCH.execute(new Runnable() {
             public void run() {
-                Cinemeta.Title full = base;
-                try {
-                    Cinemeta.Title m = Cinemeta.meta(base.type, base.id);
-                    if (m.poster.isEmpty()) m.poster = base.poster;
-                    full = m;
-                } catch (Exception ignored) { }
-                Where.Result res = null;
-                try { res = Where.lookup(c, base.id, full.name.isEmpty() ? base.name : full.name); }
-                catch (Exception ignored) { }
-                final Cinemeta.Title title = full;
-                final List<Where.Offer> found = res == null ? null : res.offers;
-                final Where.Info info = res == null ? Where.cachedInfo(base.id) : res.info;
+                if (t.trailer.isEmpty()) {
+                    try { t.trailer = Cinemeta.meta(t.type, t.id).trailer; } catch (Exception ignored) { }
+                }
                 UI.post(new Runnable() {
                     public void run() {
-                        if (!wanted(wait)) return;
-                        host.replacePanel(detailPanel(c, host, title, found, info).root);
+                        if (t.trailer.isEmpty()) Toast.makeText(c, R.string.dc_no_trailer, Toast.LENGTH_LONG).show();
+                        else launch(c, Where.YOUTUBE_PKG, "YouTube", Where.trailerLink(t, name), t);
                     }
                 });
             }
         });
     }
 
-    private static String offerKind(Context c, Where.Offer o) {
+    private static Panel.Row menuRow(Context c, Panel p, final SettingsPanel.Host host, String label, boolean on,
+                                     final Runnable after, final Runnable act) {
+        return p.addRow(label, on ? "✓" : "", new Runnable() {
+            public void run() {
+                act.run();
+                host.closePanel();
+                if (after != null) after.run();
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------ one title
+
+    private static void openDetail(Context c, SettingsPanel.Host host, Cinemeta.Title t) {
+        SeenPicks.opened(c, Taste.selected(c), t.id);
+        TitlePage.open(c, host, t);
+    }
+
+    static String offerKind(Context c, Where.Offer o) {
         if (o.channel) return c.getString(R.string.dc_offer_channel, o.channelName.replace(" Amazon Channel", ""));
         if (o.kind.equals("RENT")) return c.getString(R.string.dc_offer_rent);
         if (o.kind.equals("BUY")) return c.getString(R.string.dc_offer_buy);
@@ -431,100 +513,11 @@ final class DiscoverPanel {
         return c.getString(R.string.dc_offer_sub);
     }
 
-    private static void launch(Context c, String pkg, String appName, String link, Cinemeta.Title t) {
+    static void launch(Context c, String pkg, String appName, String link, Cinemeta.Title t) {
         boolean direct = link != null && !link.isEmpty();
         if (!Where.open(c, pkg, link)) {
             Toast.makeText(c, c.getString(direct ? R.string.dc_open_failed : R.string.dc_open_search, appName, t.name),
                     Toast.LENGTH_LONG).show();
         }
-    }
-
-    private static Panel detailPanel(final Context c, final SettingsPanel.Host host,
-                                     final Cinemeta.Title t, List<Where.Offer> offers, Where.Info info) {
-        final String heading = info != null && !info.title.isEmpty() ? info.title : t.name;
-        final String synopsis = withOriginal(c, heading, t.name,
-                info != null && !info.desc.isEmpty() ? info.desc : t.desc);
-        StringBuilder sub = new StringBuilder(c.getString(t.series() ? R.string.dc_type_series : R.string.dc_type_movie));
-        if (!t.year.isEmpty()) sub.append("  ·  ").append(t.year);
-        if (!t.runtime.isEmpty()) sub.append("  ·  ").append(t.runtime);
-        if (t.rating > 0) sub.append("  ·  ★ ").append(t.rating);
-        final Panel p = new Panel(c, heading, sub.toString());
-        final String prof = Taste.selected(c);
-
-        p.addHeader(c.getString(R.string.dc_where));
-        if (!synopsis.isEmpty()) p.addSectionHelp(synopsis);
-        boolean any = false;
-        List<String> missing = new ArrayList<String>();
-        if (offers != null) {
-            for (final Where.Offer o : offers) {
-                if (!Where.installed(c, o.pkg)) { missing.add(o.name); continue; }
-                any = true;
-                p.addRow(o.name, offerKind(c, o), new Runnable() {
-                    public void run() { launch(c, o.pkg, o.name, o.url, t); }
-                });
-            }
-        }
-        if (offers == null) p.addText(c.getString(R.string.dc_where_failed));
-        else if (!any) p.addText(c.getString(R.string.dc_not_in_apps));
-        if (!missing.isEmpty()) {
-            StringBuilder names = new StringBuilder();
-            for (String n : missing) names.append(names.length() == 0 ? "" : ", ").append(n);
-            p.addText(c.getString(R.string.dc_also_on, names.toString()));
-        }
-        if (Where.installed(c, Where.STREMIO_PKG)) {
-            p.addRow(c.getString(R.string.dc_open_stremio), c.getString(R.string.dc_stremio_value), new Runnable() {
-                public void run() { launch(c, Where.STREMIO_PKG, "Stremio", Where.stremioLink(t), t); }
-            });
-        }
-
-        if (Where.installed(c, Where.YOUTUBE_PKG)) {
-            p.addRow(c.getString(R.string.dc_trailer), "YouTube", new Runnable() {
-                public void run() { launch(c, Where.YOUTUBE_PKG, "YouTube", Where.trailerLink(t, heading), t); }
-            });
-        }
-
-        p.addHeader(c.getString(R.string.dc_rate_header, name(c, prof)));
-        if (!synopsis.isEmpty()) p.addSectionHelp(synopsis);
-        final int[] marks = {Taste.LOVE, Taste.LIKE, Taste.NO, Taste.WATCHED};
-        final int[] glyphs = {R.drawable.ic_rate_love, R.drawable.ic_rate_like, R.drawable.ic_rate_no, R.drawable.ic_rate_seen};
-        final int[] colors = {0xFFFF6B9A, 0xFF7BD88F, 0xFFF0B35A, 0xFF8FB8FF};
-        final Panel.IconButton[] buttons = new Panel.IconButton[4];
-        final Panel.IconButton[] later = new Panel.IconButton[1];
-        final Runnable[] refresh = new Runnable[1];
-        refresh[0] = new Runnable() {
-            public void run() {
-                int now = Taste.vote(c, prof, t.id);
-                for (int i = 0; i < 4; i++) buttons[i].setOn(i == 3 ? Taste.seen(c, prof, t.id) : now == marks[i]);
-                later[0].setOn(Taste.isLater(c, prof, t.id));
-            }
-        };
-        LinearLayout bar = p.addIconBar();
-        for (int i = 0; i < 4; i++) {
-            final int mark = marks[i];
-            buttons[i] = p.addIcon(bar, glyphs[i], ratingLabel(c, mark), colors[i], new Runnable() {
-                public void run() {
-                    Taste.rate(c, prof, t, mark);
-                    refresh[0].run();
-                }
-            });
-        }
-        // Not a judgement: a mark to find the title again, which a rating takes off.
-        later[0] = p.addIcon(bar, R.drawable.ic_rate_later, c.getString(R.string.dc_later), 0xFFE0C070, new Runnable() {
-            public void run() {
-                Taste.setLater(c, prof, t, !Taste.isLater(c, prof, t.id));
-                refresh[0].run();
-            }
-        });
-        p.addIcon(bar, R.drawable.ic_rate_clear, c.getString(R.string.dc_unrate_short), 0xFFA9BACC, new Runnable() {
-            public void run() {
-                Taste.rate(c, prof, t, 0);
-                refresh[0].run();
-            }
-        });
-        refresh[0].run();
-        p.addRow(c.getString(R.string.set_back), "", new Runnable() {
-            public void run() { host.closePanel(); }
-        });
-        return p;
     }
 }
