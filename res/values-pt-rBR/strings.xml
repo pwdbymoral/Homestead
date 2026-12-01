@@ -51,7 +51,6 @@
   <!-- Opções da tela inicial -->
   <string name="opt_greeting">Saudação</string>
   <string name="opt_greeting_help">\"Bom dia\", \"Boa tarde\" ou \"Boa noite\" no canto superior esquerdo. Não aparece enquanto a barra de atalhos estiver ativa.</string>
-  <string name="opt_greeting_bar">não com a barra de atalhos</string>
   <string name="opt_date">Data</string>
   <string name="opt_date_help">Abaixo da saudação, ou ao lado do relógio quando a barra de atalhos está ativa. Os dois formatos seguem o idioma da TV.</string>
   <string name="set_firetv_help">As telas de configurações da Amazon que abrem a partir daqui, como rede, Bluetooth e aplicativos, o menu completo de configurações e os atalhos de configurações para a tela inicial.</string>
@@ -939,4 +938,14 @@
   <string name="dc_p_director">Direção: %1$s</string>
   <string name="dc_p_creator">Criação: %1$s</string>
   <string name="dc_p_cast">Elenco: %1$s</string>
+
+  <!-- Renomear entradas de vídeo -->
+  <string name="tm_rename">Renomear</string>
+  <string name="tm_rename_help">Dê um nome próprio a esta entrada de vídeo (como PlayStation, TV Box ou PC).</string>
+  <string name="tm_rename_hint">Nome próprio (ex.: PlayStation)</string>
+  <string name="tm_rename_save">Salvar nome</string>
+  <string name="tm_rename_reset">Voltar ao nome original</string>
+  <string name="tm_rename_presets">Nomes rápidos</string>
+  <string name="tm_preset_tvbox">TV Box</string>
+  <string name="tm_preset_soundbar">Soundbar</string>
 </resources>

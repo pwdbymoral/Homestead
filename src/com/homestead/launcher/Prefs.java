@@ -333,9 +333,9 @@ public final class Prefs {
     public static final int DESIGN_COMPACT = 2;
     public static int design(Context c) { return sp(c).getInt("home_design", DESIGN_CLASSIC); }
     public static void setDesign(Context c, int v) { sp(c).edit().putInt("home_design", v).apply(); }
-    /** The dock's layout is what the home screen draws: Dock or Compact chosen, and not Simple mode. */
-    public static boolean dockLayout(Context c) { return design(c) != DESIGN_CLASSIC && !simpleMode(c); }
-    public static boolean compact(Context c) { return design(c) == DESIGN_COMPACT && !simpleMode(c); }
+    /** The dock's layout is what the home screen draws: Dock or Compact chosen, with or without Simple mode. */
+    public static boolean dockLayout(Context c) { return design(c) != DESIGN_CLASSIC; }
+    public static boolean compact(Context c) { return design(c) == DESIGN_COMPACT; }
 
     /** The dock's tile size, 0 (small) to 3 (extra large); medium by default. */
     public static int dockSize(Context c) {
@@ -510,5 +510,24 @@ public final class Prefs {
 
     public static void clearDisabledRecord(Context c) {
         sp(c).edit().putStringSet(K_DISABLED, new HashSet<String>()).apply();
+    }
+
+    // ------------------------------------------------------------ custom input names
+
+    private static final String INPUT_NAMES_FILE = "input_names";
+
+    public static String inputName(Context c, String key) {
+        if (key == null) return "";
+        return c.getSharedPreferences(INPUT_NAMES_FILE, Context.MODE_PRIVATE).getString(key, "");
+    }
+
+    public static void setInputName(Context c, String key, String name) {
+        if (key == null) return;
+        SharedPreferences.Editor e =
+                c.getSharedPreferences(INPUT_NAMES_FILE, Context.MODE_PRIVATE).edit();
+        String v = name == null ? "" : name.trim();
+        if (v.isEmpty()) e.remove(key);
+        else e.putString(key, v);
+        e.apply();
     }
 }

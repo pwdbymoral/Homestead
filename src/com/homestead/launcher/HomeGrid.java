@@ -117,6 +117,7 @@ public class HomeGrid implements SettingsPanel.Host {
     private final LinearLayout topBar;
     /** The date beside a large clock, drawn only with the top bar. */
     private final TextView dateText;
+    private TextView barGreet;
     private boolean barShown;
     private View barSpacer, barRule;
 
@@ -455,6 +456,7 @@ public class HomeGrid implements SettingsPanel.Host {
         paintText(greet);
         paintText(date);
         paintText(dateText);
+        if (barGreet != null) paintText(barGreet);
         if (topTitle != null && topTitle == barSpacer) paintText(topTitle);
         for (int i = 0; i < column.getChildCount(); i++) {
             View v = column.getChildAt(i);
@@ -497,6 +499,15 @@ public class HomeGrid implements SettingsPanel.Host {
         }
         String day = dateString(now, true);
         dateText.setText(Prefs.compact(ctx) ? day : day.toUpperCase(Locale.getDefault()));
+        if (barGreet != null && barShown && Prefs.greeting(ctx)) {
+            barGreet.setText(greetingRes());
+        }
+    }
+
+    private int greetingRes() {
+        int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+        return h >= 5 && h < 12 ? R.string.home_greet_morning
+                : h >= 12 && h < 18 ? R.string.home_greet_afternoon : R.string.home_greet_evening;
     }
 
     /**
@@ -522,9 +533,7 @@ public class HomeGrid implements SettingsPanel.Host {
         boolean g = Prefs.greeting(ctx);
         int df = Prefs.dateFormat(ctx);
         if (g) {
-            int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
-            greet.setText(h >= 5 && h < 12 ? R.string.home_greet_morning
-                    : h >= 12 && h < 18 ? R.string.home_greet_afternoon : R.string.home_greet_evening);
+            greet.setText(greetingRes());
         }
         greet.setVisibility(g ? View.VISIBLE : View.GONE);
         if (df != Prefs.DATE_OFF) date.setText(dateString(now, false));
@@ -592,6 +601,9 @@ public class HomeGrid implements SettingsPanel.Host {
 
     public void takeFocus() {
         if (focusedKey != null && selectKey(focusedKey)) return;
+        // What had the focus is gone (the Settings pill, once Simple mode is switched on from
+        // it): the dock design falls back to its dock, as on a fresh Home press.
+        if (dock && !dockKeys.isEmpty() && selectKey(dockKeys.iterator().next())) return;
         // The first item that has a cell: some are not drawn (the Settings tile while the top
         // bar is on, a section that is switched off).
         List<AppModel.Item> items = AppModel.visibleItems(ctx);
@@ -690,6 +702,11 @@ public class HomeGrid implements SettingsPanel.Host {
                 // row), so moving a tile there puts it on the dock.
                 + (dock && rowOf(it) == 3 ? " " + ctx.getString(Prefs.appsOneRow(ctx)
                         ? R.string.tm_move_help_dock_all : R.string.tm_move_help_dock) : ""));
+        if (it.type == AppModel.TYPE_INPUT) {
+            p.addRow(ctx.getString(R.string.tm_rename), "", new Runnable() {
+                public void run() { showRenameInput(it); }
+            }).opens().setHelp(ctx.getString(R.string.tm_rename_help));
+        }
         if (hideable(it)) {
             p.addRow(ctx.getString(R.string.tm_hide), "", new Runnable() {
                 public void run() {
@@ -703,6 +720,56 @@ public class HomeGrid implements SettingsPanel.Host {
         });
         showPanel(p.root);
         return true;
+    }
+
+    private void showRenameInput(final AppModel.Item it) {
+        final String key = it.key();
+        final Panel p = new Panel(ctx, it.label, null, Panel.SHEET);
+        String cur = Prefs.inputName(ctx, key);
+        final android.widget.EditText field = p.addField(cur, ctx.getString(R.string.tm_rename_hint));
+
+        p.addRow(ctx.getString(R.string.tm_rename_save), "", new Runnable() {
+            public void run() {
+                applyInputRename(key, field.getText().toString());
+            }
+        });
+        if (!cur.isEmpty()) {
+            p.addRow(ctx.getString(R.string.tm_rename_reset), "", new Runnable() {
+                public void run() {
+                    applyInputRename(key, "");
+                }
+            });
+        }
+
+        p.addHeader(ctx.getString(R.string.tm_rename_presets));
+        String[] presets = {
+                "PlayStation", "Xbox", "Nintendo Switch", "PC",
+                ctx.getString(R.string.tm_preset_tvbox),
+                "Apple TV", "Chromecast",
+                ctx.getString(R.string.tm_preset_soundbar)
+        };
+        for (int i = 0; i < presets.length; i++) {
+            final String preset = presets[i];
+            p.addRow(preset, "", new Runnable() {
+                public void run() {
+                    applyInputRename(key, preset);
+                }
+            });
+        }
+        p.addRow(ctx.getString(R.string.set_back), "", new Runnable() {
+            public void run() { closePanel(); }
+        });
+        showPanel(p.root);
+    }
+
+    private void applyInputRename(String key, String name) {
+        Prefs.setInputName(ctx, key, name);
+        AppModel.reload(ctx);
+        closePanel();
+        closePanel();
+        // The other grid (activity or Home service) shows the name too.
+        layoutGen++;
+        rebuild();
     }
 
     /**
@@ -1178,7 +1245,7 @@ public class HomeGrid implements SettingsPanel.Host {
     private void build() {
         builtOrder = AppModel.order();
         builtGen = layoutGen;
-        // Simple mode keeps its own plain layout whatever the design.
+        // Simple mode keeps the chosen design; it only drops the bar's pills and some tiles.
         dock = Prefs.dockLayout(ctx);
         compact = Prefs.compact(ctx);
         dockKeys.clear();
@@ -1259,7 +1326,7 @@ public class HomeGrid implements SettingsPanel.Host {
             } else if (dock && it.type == AppModel.TYPE_DISCOVER) {
                 // The dock design has Discover built in: a row of picks and the bar's pills.
                 continue;
-            } else if (barShown && it.type == AppModel.TYPE_SETTINGS) {
+            } else if (barShown && !Prefs.simpleMode(ctx) && it.type == AppModel.TYPE_SETTINGS) {
                 // The top bar has its own Settings pill; the tile would only repeat it.
                 continue;
             } else if (tvFirst && it.type == AppModel.TYPE_LIVETV) {
@@ -1360,6 +1427,8 @@ public class HomeGrid implements SettingsPanel.Host {
                 rowHeaders.put("apps", addHeader(ctx.getString(R.string.home_sec_dock),
                         restore == null && liveTv == null));
                 addTileGrid(tv.subList(0, n));
+                // This row is Compact's dock: where a Home press lands, at the top of the page.
+                for (AppModel.Item it : tv.subList(0, n)) dockKeys.add(it.key());
             }
         } else if (liveTv != null || n > 0) {
             addDock(liveTv, tv.subList(0, n), restore == null);
@@ -1650,14 +1719,21 @@ public class HomeGrid implements SettingsPanel.Host {
     /**
      * The "top bar" shortcut row: small rounded buttons left of the clock, at the same height
      * so nothing below moves. The chosen screens come first, then More settings (Amazon's
-     * full menu) and Settings (this launcher's). Not shown in Simple mode.
+     * full menu) and Settings (this launcher's). Simple mode has no pills: with the dock
+     * design the bar keeps its clock and date, otherwise there is no bar.
      */
     private void buildTopBar() {
         topBar.removeAllViews();
         pillsByKey.clear();
+        // The clock and date live in a row of their own inside the bar (with the greeting
+        // under them); take them out of it, or the plain layout cannot add them again.
+        if (clock.getParent() instanceof ViewGroup) ((ViewGroup) clock.getParent()).removeView(clock);
+        if (dateText.getParent() instanceof ViewGroup) ((ViewGroup) dateText.getParent()).removeView(dateText);
+        barGreet = null;
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        boolean simple = Prefs.simpleMode(ctx);
         // The dock design always has the bar: its clock, date and Settings pill.
-        boolean bar = (dock || Prefs.shortcutsPlace(ctx) == Prefs.SHORTCUTS_BAR)
-                && !Prefs.simpleMode(ctx);
+        boolean bar = dock || (Prefs.shortcutsPlace(ctx) == Prefs.SHORTCUTS_BAR && !simple);
         barShown = bar;
         boolean showClock = Prefs.clockMode(ctx) != Prefs.CLOCK_OFF;
 
@@ -1709,19 +1785,24 @@ public class HomeGrid implements SettingsPanel.Host {
             return;
         }
 
-        // Clock and date at the left, the glass pills at the right.
+        // Clock and date at the left (the greeting under them, except in Compact), the glass pills at the right.
+        LinearLayout leftCol = new LinearLayout(ctx);
+        leftCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout timeRow = new LinearLayout(ctx);
+        timeRow.setOrientation(LinearLayout.HORIZONTAL);
+        timeRow.setGravity(Gravity.CENTER_VERTICAL);
         clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 18 : 34);
         clock.setTypeface(Typeface.create(compact ? "sans-serif-medium" : "sans-serif-light", Typeface.NORMAL));
         dateText.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 10 : 13);
         dateText.setLetterSpacing(compact ? 0f : 0.1f);
-        topBar.addView(clock);
+        timeRow.addView(clock);
         if (compact && showClock && Prefs.dateFormat(ctx) != Prefs.DATE_OFF) {
             dateText.setVisibility(View.VISIBLE);
             dateText.setAlpha(1f);
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             dlp.leftMargin = dp(10);
-            topBar.addView(dateText, dlp);
+            timeRow.addView(dateText, dlp);
         } else if (showClock && Prefs.dateFormat(ctx) != Prefs.DATE_OFF) {
             View rule = new View(ctx);
             barRule = rule;
@@ -1729,39 +1810,70 @@ public class HomeGrid implements SettingsPanel.Host {
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(dp(1), dp(30));
             rlp.leftMargin = dp(16);
             rlp.rightMargin = dp(16);
-            topBar.addView(rule, rlp);
+            timeRow.addView(rule, rlp);
             dateText.setVisibility(View.VISIBLE);
             dateText.setAlpha(0.8f);
-            topBar.addView(dateText);
+            timeRow.addView(dateText);
         } else {
             dateText.setVisibility(View.GONE);
         }
+        leftCol.addView(timeRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (Prefs.greeting(ctx) && !compact) {
+            barGreet = new TextView(ctx);
+            barGreet.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+            barGreet.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            barGreet.setSingleLine(true);
+            barGreet.setAlpha(0.90f);
+            paintText(barGreet);
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            glp.topMargin = dp(2);
+            leftCol.addView(barGreet, glp);
+        } else {
+            barGreet = null;
+        }
+        // The greeting makes the bar two lines high. The title and the pills stay level with
+        // the clock, where they are without it, instead of centring on both lines.
+        int clockH = 0;
+        if (barGreet != null) {
+            int any = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+            clock.measure(any, any);
+            clockH = clock.getMeasuredHeight();
+            spacer.measure(any, any);
+            slp.topMargin = Math.max(0, (clockH - spacer.getMeasuredHeight()) / 2);
+            topBar.setGravity(Gravity.TOP);
+        }
+        topBar.addView(leftCol);
         topBar.addView(spacer, slp);
 
         List<AppModel.Item> pills = new ArrayList<AppModel.Item>();
         // Shortcuts are pills only when placed in the bar. The dock design keeps the bar up
         // whatever the placement, and shortcuts placed as a row are cards in its grid.
-        if (Prefs.shortcutsPlace(ctx) == Prefs.SHORTCUTS_BAR) {
+        if (!simple && Prefs.shortcutsPlace(ctx) == Prefs.SHORTCUTS_BAR) {
             List<AppModel.Item> all = AppModel.visibleItems(ctx);
             for (int i = 0; i < all.size() && pills.size() < BAR_MAX - 2; i++) {
                 if (all.get(i).type == AppModel.TYPE_SHORTCUT) pills.add(all.get(i));
             }
         }
-        if (dock) {
-            String prof = Taste.selected(ctx);
-            AppModel.Item who = barItem(AppModel.SC_PROFILE, DiscoverPanel.name(ctx, prof), "search");
-            who.icon = avatarBitmap(prof, dp(40));
-            pills.add(who);
-            pills.add(barItem(AppModel.SC_SEARCH, ctx.getString(R.string.dc_search_pill), "search"));
-            pills.add(barItem(AppModel.SC_EXPLORE, ctx.getString(R.string.dc_explore), "explore"));
+        if (!simple) {
+            if (dock) {
+                String prof = Taste.selected(ctx);
+                AppModel.Item who = barItem(AppModel.SC_PROFILE, DiscoverPanel.name(ctx, prof), "search");
+                who.icon = avatarBitmap(prof, dp(40));
+                pills.add(who);
+                pills.add(barItem(AppModel.SC_SEARCH, ctx.getString(R.string.dc_search_pill), "search"));
+                pills.add(barItem(AppModel.SC_EXPLORE, ctx.getString(R.string.dc_explore), "explore"));
+            }
+            // Two different things: Amazon's own settings (network, picture, sound) and this app's.
+            pills.add(barItem(AppModel.SC_MORE, ctx.getString(R.string.bar_system), "equipment"));
+            pills.add(barItem(AppModel.SC_SETTINGS, ctx.getString(R.string.bar_app), "settings"));
         }
-        // Two different things: Amazon's own settings (network, picture, sound) and this app's.
-        pills.add(barItem(AppModel.SC_MORE, ctx.getString(R.string.bar_system), "equipment"));
-        pills.add(barItem(AppModel.SC_SETTINGS, ctx.getString(R.string.bar_app), "settings"));
         for (int i = 0; i < pills.size(); i++) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, dp(compact ? COMPACT_PILL_DP : PILL_H_DP));
             if (i > 0) lp.leftMargin = dp(compact ? 8 : 12);
+            if (barGreet != null) lp.topMargin = Math.max(0, (clockH - dp(compact ? COMPACT_PILL_DP : PILL_H_DP)) / 2);
             View pill = buildPill(pills.get(i));
             pillsByKey.put(pills.get(i).key(), pill);
             // Nothing above the bar, and no jumping to a tile past either end of it.
@@ -1774,7 +1886,7 @@ public class HomeGrid implements SettingsPanel.Host {
         // The page scrolls below the bar, never behind it, and fades out as it nears it. The
         // padding keeps the first tile well clear of the pills when the page is at the top.
         updateClock();
-        setScrollTop(compact ? COMPACT_BAR_DP : BAR_H_DP);
+        setScrollTop(compact ? COMPACT_BAR_DP : (barGreet != null ? BAR_H_DP + 24 : BAR_H_DP));
         column.setPadding(dp(MARGIN_DP), dp(compact ? 8 : 28), dp(MARGIN_DP), dp(BOTTOM_DP));
         if (compact) scroll.setFadingEdgeLength(dp(8));
     }
